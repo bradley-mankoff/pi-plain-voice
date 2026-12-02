@@ -3,13 +3,34 @@
   "version": "0.1.0",
   "description": "Plain artifact voice for Pi: humanizer rewrite rules plus a fast stdlib hygiene gate, enforced in chat and checked on demand.",
   "license": "MIT",
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
+  "files": [
+    "extensions",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "lint": "oxlint ."
+  },
   "pi": {
-    "extensions": ["./extensions"],
-    "skills": ["./skills"]
+    "extensions": [
+      "./extensions"
+    ],
+    "skills": [
+      "./skills"
+    ]
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "typebox": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "0.2.0",
+    "@oxlint/plugins": "1.96.0",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs8"
   }
 }
