@@ -36,10 +36,13 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 	// reach the model. A section key also keeps a second loaded copy from doubling it.
 	pi.on("before_agent_start", async (event) => {
 		const sections = event.systemPromptOptions.sections;
+
 		if (mode === "off") {
 			delete sections.plain_voice;
+
 			return;
 		}
+
 		sections.plain_voice =
 			mode === "strict"
 				? VOICE
@@ -50,11 +53,14 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		description: "Show or set plain-voice enforcement (strict|relaxed|off, session only)",
 		handler: async (args, ctx) => {
 			const want = args.trim().toLowerCase();
+
 			if (want === "strict" || want === "relaxed" || want === "off") {
 				mode = want;
 				ctx.ui.notify(`plain-voice: ${mode}`, "info");
+
 				return;
 			}
+
 			ctx.ui.notify(`plain-voice: ${mode} (strict|relaxed|off)`, "info");
 		},
 	});
