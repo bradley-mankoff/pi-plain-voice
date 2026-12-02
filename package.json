@@ -1,6 +1,7 @@
 {
   "name": "pi-plain-voice",
   "version": "0.1.0",
+  "type": "module",
   "description": "Plain artifact voice for Pi: humanizer rewrite rules plus a fast stdlib hygiene gate, enforced in chat and checked on demand.",
   "license": "MIT",
   "keywords": [
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "0.2.0",
+    "@earendil-works/pi-coding-agent": "1.3.0",
     "@oxlint/plugins": "1.96.0",
     "oxlint": "1.96.0",
     "tsrs": "7.1.0-beta.tsrs8"
