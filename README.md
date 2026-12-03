@@ -61,8 +61,14 @@ deliberately AI-sounding drafts (3 commit messages, 3 PR descriptions,
 listing every fact the rewrite must keep. `eval/run.py` (standard
 library only) rewrites each draft 3 times per setup, headless with
 pi, then measures hygiene gate findings, facts kept (judge model),
-blind pairwise preference (judge model), and seconds plus tokens per
-rewrite. Rerun it whenever the skill, `ai-patterns.md`, or the
+blind pairwise preference (judge model), and seconds plus total tokens
+per rewrite (input + cacheRead + cacheWrite + output, summed over all
+turns). Each rewrite must open SKILL.md and references/ai-patterns.md
+with the read tool (plus the humanizer SKILL.md for the baseline setup);
+the report counts those reads per setup, and a setup that never reads its
+skill makes the verdict refuse instead of passing or failing. Judge or
+rewrite errors are counted in the report and also refuse a verdict.
+Rerun it whenever the skill, `ai-patterns.md`, or the
 extension prompt changes:
 
 ```sh
@@ -72,9 +78,13 @@ python3 eval/run.py --jobs 6 --resume
 Flags pick the two setups (`--before-ref`, `--after-ref`, defaulting
 to the 5c89b3a baseline and the working tree), the rewrite model
 (`--model`, `--thinking`), and the judge model (`--judge-model`).
-The script prints a VERDICT line, exits 0 on pass and 1 on fail, and
-writes `eval/results/<date>-<before>-vs-<after>/report.md` with raw
-outputs as `eval.json` beside it. The eval calls models, so it stays
+The A/B order seed is stable across processes, so reruns repeat the same
+pairings. The script prints a VERDICT line (PASS, FAIL, or INCONCLUSIVE
+when errors or unread skills refuse a verdict), exits 0 on pass and 1
+otherwise, and writes `eval/results/<date>-<before>-vs-<after>.md` with
+raw outputs as the JSON file beside it. Hidden `.cache-<...>` and
+`.setups-<...>` folders beside them hold resume state and stay out of git.
+The eval calls models, so it stays
 out of FACTORY_CHECK; committed reports are the evidence.
 
 ## License

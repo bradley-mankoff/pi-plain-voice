@@ -8,3 +8,5 @@ node_modules/
 .beads/proxieddb/
 *.gate.lock*
 __pycache__/
+eval/results/.cache-*/
+eval/results/.setups-*/

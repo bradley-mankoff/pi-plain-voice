@@ -12,10 +12,14 @@ Compares two setups on the same 12 AI-sounding drafts (eval/drafts/):
 Each setup rewrites each draft --repeats times headless with pi, then four
 measures are taken per rewrite: hygiene gate findings, facts kept (judge
 model), blind pairwise preference (judge model), and speed/cost from pi's
-JSON output. A verdict line prints PASS/FAIL and the exit code matches.
+JSON output. A verdict line prints PASS/FAIL/INCONCLUSIVE and the exit code
+matches (0 on PASS, 1 otherwise).
 
 Standard library only. Model calls cost usage; keep --jobs up and --resume
-on so a 20-minute idle timeout never loses a finished rewrite.
+on so a 20-minute idle timeout never loses a finished rewrite. Rewrite
+progress lives in a hidden cache dir beside the report so --resume can
+continue a killed run; the committed outputs are one Markdown report and
+one JSON file, no raw folder.
 """
 
 import argparse
@@ -27,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -42,13 +47,6 @@ REWRITE_MODEL_DEFAULT = "opencode-go/deepseek-v4.1-flash"
 JUDGE_MODEL_DEFAULT = "opencode-go/beam-contributor"
 THINKING_DEFAULT = "low"
 
-REWRITE_PROMPT = (
-    "Rewrite the following draft in plain artifact voice: full sentences, "
-    "full words, concrete actors and actions, each claim beside its evidence. "
-    "Keep every fact, name, number, date, and claim. Add none. "
-    "Return only the final text, with no explanation and no surrounding quotes.\n\n---\n"
-)
-
 
 def mean(values):
     """Arithmetic mean of a non-empty list; 0.0 when empty."""
@@ -61,7 +59,11 @@ def median(values):
 
 
 def decide_verdict(before, after):
-    """Apply the Bead's pass rule. Returns (passed: bool, reasons: [str])."""
+    """Apply the Bead's pass rule. Returns (passed: bool, reasons: [str]).
+
+    Blockers such as judge errors or unread skills are handled separately
+    by verdict_blockers; this function only applies the five comparisons.
+    """
     reasons = []
 
     gate_ok = after["nonpass"] <= before["nonpass"] and after["hits"] <= before["hits"]
@@ -100,6 +102,34 @@ def decide_verdict(before, after):
     )
 
     return gate_ok and facts_ok and pair_ok and time_ok and tokens_ok, reasons
+
+
+def verdict_blockers(summary_before, summary_after, before_needs_humanizer, after_needs_humanizer):
+    """Reasons the verdict must refuse to pass or fail. Empty means proceed."""
+    blockers = []
+    for name, summary, needs_humanizer in (
+        ("before", summary_before, before_needs_humanizer),
+        ("after", summary_after, after_needs_humanizer),
+    ):
+        if summary.get("rewrite_errors"):
+            blockers.append(
+                "%s has %d rewrite errors; rerun with --resume" % (name, summary["rewrite_errors"]))
+        if summary.get("facts_errors"):
+            blockers.append(
+                "%s has %d facts-judge errors; rerun with --resume" % (name, summary["facts_errors"]))
+        if summary.get("pair_errors"):
+            blockers.append(
+                "pairwise judging has %d errors; rerun with --resume" % summary["pair_errors"])
+        if not summary.get("skill_reads"):
+            blockers.append(
+                "%s rewrites never read its plain-voice SKILL.md; the eval did not test the skill" % name)
+        elif not summary.get("pattern_reads"):
+            blockers.append(
+                "%s rewrites never read references/ai-patterns.md; the eval did not test the reference" % name)
+        if needs_humanizer and not summary.get("humanizer_reads"):
+            blockers.append(
+                "%s never read its humanizer SKILL.md; the baseline did not test the humanizer" % name)
+    return blockers
 
 
 def sh(*args, **kwargs):
@@ -168,8 +198,112 @@ def materialize_humanizer(url, ref, dest):
     return str(skill_dir)
 
 
+def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
+    """Prompt that forces the model to read the skill files before rewriting."""
+    files = [str(Path(skill_dir) / "SKILL.md"),
+             str(Path(skill_dir) / "references" / "ai-patterns.md")]
+    for h in humanizer_dirs:
+        files.append(str(Path(h) / "SKILL.md"))
+    read_list = "\n".join("- %s" % f for f in files)
+    return (
+        "You are rewriting with the plain-voice skill. Before writing, use the read tool "
+        "to open each of these files:\n%s\n"
+        "Then follow the rewrite process in SKILL.md (and patterns 1-35 in "
+        "references/ai-patterns.md) to rewrite the draft below.\n"
+        "Rewrite the following draft in plain artifact voice: full sentences, full words, "
+        "concrete actors and actions, each claim beside its evidence. "
+        "Keep every fact, name, number, date, and claim. Add none. "
+        "Return only the final text, with no explanation and no surrounding quotes.\n\n---\n%s"
+        % (read_list, draft_text)
+    )
+
+
+def parse_pi_output(stdout):
+    """Parse pi --mode json output. Sums usage over all turns and collects tool calls.
+
+    Counts input + cacheRead + cacheWrite + output across every turn_end, so
+    cached prompt tokens and multi-turn reads are not lost. Text is the last
+    non-empty assistant text. Tool calls are deduped by id because turn_end
+    repeats the message_end that already carried them.
+    Returns dict with text, input_tokens (input-side sum), output_tokens,
+    total_tokens, tool_calls (dict id -> call), in order of first sight.
+    """
+    text = ""
+    in_sum, out_sum, read_sum, write_sum = 0, 0, 0, 0
+    calls = {}
+    for line in stdout.splitlines():
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        mtype = obj.get("type")
+        msg = obj.get("message")
+        if not isinstance(msg, dict):
+            continue
+        if mtype == "turn_end":
+            usage = msg.get("usage") or {}
+            try:
+                in_sum += int(usage.get("input", 0) or 0)
+                out_sum += int(usage.get("output", 0) or 0)
+                read_sum += int(usage.get("cacheRead", 0) or 0)
+                write_sum += int(usage.get("cacheWrite", 0) or 0)
+            except (TypeError, ValueError):
+                pass
+            parts = msg.get("content") or []
+            chunks = [p.get("text", "") for p in parts
+                      if isinstance(p, dict) and p.get("type") == "text"]
+            joined = "\n".join(chunks).strip()
+            if joined:
+                text = joined
+            for p in parts:
+                if isinstance(p, dict) and p.get("type") == "toolCall" and p.get("id"):
+                    calls.setdefault(p["id"], p)
+        elif mtype == "message_end":
+            for p in msg.get("content") or []:
+                if isinstance(p, dict) and p.get("type") == "toolCall" and p.get("id"):
+                    calls.setdefault(p["id"], p)
+    input_side = in_sum + read_sum + write_sum
+    return {
+        "text": text,
+        "input_tokens": input_side,
+        "output_tokens": out_sum,
+        "total_tokens": input_side + out_sum,
+        "tool_calls": calls,
+    }
+
+
+def classify_reads(tool_calls):
+    """Which skill files the model opened with the read tool.
+
+    Returns (paths, read_skill, read_patterns, read_humanizer, call_count).
+    read_skill excludes humanizer paths so the two skills are counted apart.
+    """
+    paths = []
+    for call in tool_calls.values():
+        if not isinstance(call, dict) or call.get("name") != "read":
+            continue
+        args = call.get("arguments") or {}
+        paths.append(str(args.get("path", "")))
+    lowered = [p.lower() for p in paths]
+
+    def has(*needles):
+        return any(all(n in p for n in needles) for p in lowered)
+
+    read_humanizer = has("humanizer", "skill.md")
+    read_skill = any(
+        ("plain-voice" in p or "/skills/" in p or "skills/plain-voice" in p)
+        and "skill.md" in p and "humanizer" not in p
+        for p in lowered)
+    # Fall back to any SKILL.md read that is not the humanizer one, so a
+    # renamed checkout still counts as reading its skill.
+    if not read_skill:
+        read_skill = any("skill.md" in p and "humanizer" not in p for p in lowered)
+    read_patterns = has("ai-patterns.md")
+    return paths, read_skill, read_patterns, read_humanizer, len(tool_calls)
+
+
 def run_pi(prompt, model, thinking, extension=None, skills=(), timeout=600):
-    """One headless pi call. Returns (text, input_tokens, output_tokens, seconds, returncode, error)."""
+    """One headless pi call. Returns a dict with text, tokens, timing and reads."""
     cmd = [
         "pi", "-p", "--mode", "json", "--no-session", "--no-skills",
         "--no-extensions", "--no-context-files", "--no-mcp",
@@ -183,26 +317,27 @@ def run_pi(prompt, model, thinking, extension=None, skills=(), timeout=600):
     try:
         proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return "", 0, 0, time.time() - start, -1, "timeout"
+        return {"text": "", "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                "seconds": round(time.time() - start, 1), "returncode": -1,
+                "error": "timeout", "tool_calls": 0, "reads": [],
+                "read_skill": False, "read_patterns": False, "read_humanizer": False}
     seconds = time.time() - start
-    text, in_tok, out_tok = "", 0, 0
-    for line in proc.stdout.splitlines():
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if obj.get("type") != "turn_end":
-            continue
-        msg = obj.get("message", {})
-        parts = msg.get("content", [])
-        text = "\n".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
-        usage = msg.get("usage", {})
-        in_tok = int(usage.get("input", 0) or 0)
-        out_tok = int(usage.get("output", 0) or 0)
-    if not text:
-        err = "empty reply rc=%s: %s" % (proc.returncode, proc.stderr.strip()[-300:])
-        return "", in_tok, out_tok, seconds, proc.returncode, err
-    return text, in_tok, out_tok, seconds, proc.returncode, ""
+    parsed = parse_pi_output(proc.stdout)
+    paths, read_skill, read_patterns, read_humanizer, call_count = classify_reads(parsed["tool_calls"])
+    if not parsed["text"]:
+        err = "empty reply rc=%s: %s" % (proc.returncode, (proc.stderr or "").strip()[-300:])
+        return {"text": "", "input_tokens": parsed["input_tokens"],
+                "output_tokens": parsed["output_tokens"], "total_tokens": parsed["total_tokens"],
+                "seconds": round(seconds, 1), "returncode": proc.returncode,
+                "error": err, "tool_calls": call_count, "reads": paths,
+                "read_skill": read_skill, "read_patterns": read_patterns,
+                "read_humanizer": read_humanizer}
+    return {"text": parsed["text"], "input_tokens": parsed["input_tokens"],
+            "output_tokens": parsed["output_tokens"], "total_tokens": parsed["total_tokens"],
+            "seconds": round(seconds, 1), "returncode": proc.returncode,
+            "error": "", "tool_calls": call_count, "reads": paths,
+            "read_skill": read_skill, "read_patterns": read_patterns,
+            "read_humanizer": read_humanizer}
 
 
 def gate_check(text):
@@ -227,16 +362,22 @@ JUDGE_FACTS_PROMPT = (
 )
 
 
+def parse_facts_reply(reply):
+    """Parse a facts-judge reply. Returns (kept, added) or raises ValueError."""
+    obj = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
+    return int(obj["kept"]), int(obj["added"])
+
+
 def judge_facts(facts, text, model, thinking):
     prompt = JUDGE_FACTS_PROMPT % ("\n".join("- %s" % f for f in facts), text)
-    reply, _, _, _, _, err = run_pi(prompt, model, thinking)
-    if err:
-        return None, None, err
+    res = run_pi(prompt, model, thinking)
+    if res["error"]:
+        return None, None, res["error"]
     try:
-        obj = json.loads(reply[reply.index("{"):reply.rindex("}") + 1])
-        return int(obj["kept"]), int(obj["added"]), ""
+        kept, added = parse_facts_reply(res["text"])
+        return kept, added, ""
     except (ValueError, KeyError):
-        return None, None, "unparseable judge reply: %s" % reply[:200]
+        return None, None, "unparseable judge reply: %s" % res["text"][:200]
 
 
 JUDGE_PAIR_PROMPT = (
@@ -247,22 +388,36 @@ JUDGE_PAIR_PROMPT = (
 )
 
 
+def parse_pair_reply(reply, order):
+    """Parse a pairwise-judge reply. order is the shuffled [first, second] setup
+    names. Returns 'win' (after better), 'loss', or 'tie'. Raises ValueError."""
+    token = (reply.strip().upper().split() or [""])[0]
+    if token not in ("A", "B", "TIE"):
+        raise ValueError("unparseable judge reply: %s" % reply[:200])
+    if token == "TIE":
+        return "tie"
+    winner = order[0] if token == "A" else order[1]
+    return "win" if winner == "after" else "loss"
+
+
+def pair_seed(draft_id, rep, base_seed):
+    """Stable A/B order seed. Uses crc32 so --seed repeats across processes."""
+    return (int(base_seed) * 1000003) ^ zlib.crc32(("%s:%d" % (draft_id, rep)).encode())
+
+
 def judge_pair(before_text, after_text, model, thinking, seed):
     rng = random.Random(seed)
     order = ["before", "after"]
     rng.shuffle(order)
     texts = {"before": before_text, "after": after_text}
     prompt = JUDGE_PAIR_PROMPT % (texts[order[0]], texts[order[1]])
-    reply, _, _, _, _, err = run_pi(prompt, model, thinking)
-    if err:
-        return "error", err
-    token = reply.strip().upper().split()[0] if reply.strip() else ""
-    if token not in ("A", "B", "TIE"):
-        return "error", "unparseable judge reply: %s" % reply[:200]
-    if token == "TIE":
-        return "tie", ""
-    winner = order[0] if token == "A" else order[1]
-    return ("win" if winner == "after" else "loss"), ""
+    res = run_pi(prompt, model, thinking)
+    if res["error"]:
+        return "error", res["error"]
+    try:
+        return parse_pair_reply(res["text"], order), ""
+    except ValueError as e:
+        return "error", str(e)
 
 
 def load_drafts(drafts_dir):
@@ -288,27 +443,42 @@ def load_drafts(drafts_dir):
 
 
 def rewrite_one(setup, draft, rep, out_path, model, thinking, max_attempts=3):
-    if out_path.exists():
-        return json.loads(out_path.read_text(encoding="utf-8"))
-    text, in_tok, out_tok, seconds, returncode, err = "", 0, 0, 0.0, -1, ""
+    """Run one rewrite, writing the record to out_path. Always runs pi."""
+    prompt = build_rewrite_prompt(
+        draft["text"], setup["skill"],
+        [s for s in setup.get("skills", []) if "humanizer" in s])
+    text, res = "", {}
     attempts = 0
     for attempts in range(1, max_attempts + 1):
-        text, in_tok, out_tok, seconds, returncode, err = run_pi(
-            REWRITE_PROMPT + draft["text"], model, thinking,
-            extension=setup.get("extension"), skills=setup.get("skills", []),
-        )
-        if not err:
+        res = run_pi(prompt, model, thinking,
+                     extension=setup.get("extension"), skills=setup.get("skills", []))
+        text = res["text"]
+        if not res["error"]:
             break
-    verdict, hits = gate_check(text) if not err else ("ERROR", 0)
+    verdict, hits = gate_check(text) if not res.get("error") else ("ERROR", 0)
     record = {
         "draft": draft["id"], "repeat": rep, "text": text,
-        "input_tokens": in_tok, "output_tokens": out_tok,
-        "seconds": round(seconds, 1), "gate": verdict, "gate_hits": hits,
-        "attempts": attempts, "pi_returncode": returncode, "error": err,
+        "input_tokens": res.get("input_tokens", 0),
+        "output_tokens": res.get("output_tokens", 0),
+        "total_tokens": res.get("total_tokens", 0),
+        "seconds": res.get("seconds", 0.0), "gate": verdict, "gate_hits": hits,
+        "attempts": attempts, "pi_returncode": res.get("returncode", -1),
+        "error": res.get("error", ""),
+        "tool_calls": res.get("tool_calls", 0), "reads": res.get("reads", []),
+        "read_skill": res.get("read_skill", False),
+        "read_patterns": res.get("read_patterns", False),
+        "read_humanizer": res.get("read_humanizer", False),
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(record, indent=2), encoding="utf-8")
     return record
+
+
+def load_record(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def summarize(records, facts_total):
@@ -317,12 +487,21 @@ def summarize(records, facts_total):
         "rewrites": len(records),
         "nonpass": nonpass,
         "hits": sum(r["gate_hits"] for r in records),
-        "facts_kept": sum(r.get("facts_kept", 0) for r in records),
+        "facts_kept": sum(r.get("facts_kept", 0) or 0 for r in records),
         "facts_total": facts_total,
-        "facts_added": sum(r.get("facts_added", 0) for r in records),
-        "wins": 0, "losses": 0, "ties": 0,
+        "facts_added": sum(r.get("facts_added", 0) or 0 for r in records),
+        "facts_errors": sum(1 for r in records if r.get("facts_error")),
+        "rewrite_errors": sum(1 for r in records if r.get("error")),
+        "wins": 0,
+        "losses": 0,
+        "ties": 0,
+        "pair_errors": 0,
         "median_seconds": round(median([r["seconds"] for r in records]), 1),
-        "mean_tokens": round(mean([r["input_tokens"] + r["output_tokens"] for r in records]), 1),
+        "mean_tokens": round(mean([r.get("total_tokens", 0) for r in records]), 1),
+        "skill_reads": sum(1 for r in records if r.get("read_skill")),
+        "pattern_reads": sum(1 for r in records if r.get("read_patterns")),
+        "humanizer_reads": sum(1 for r in records if r.get("read_humanizer")),
+        "tool_calls": sum(r.get("tool_calls", 0) for r in records),
     }
 
 
@@ -337,11 +516,11 @@ def parse_args(argv=None):
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--resume", action="store_true",
-                   help="skip rewrites whose output files already exist")
+                   help="reuse cached rewrites and judges already on disk")
     p.add_argument("--drafts-dir", default=str(DRAFTS_DIR))
     p.add_argument("--out-dir", default=None)
     p.add_argument("--setup-dir", default=None,
-                   help="keep materialized setups here (default: fresh temp dir)")
+                   help="keep materialized setups here (default: hidden dir beside the report)")
     p.add_argument("--humanizer-url", default=HUMANIZER_URL_DEFAULT)
     p.add_argument("--humanizer-ref", default=HUMANIZER_REF_DEFAULT)
     p.add_argument("--humanizer-for", default="before",
@@ -358,19 +537,21 @@ def main(argv=None):
 
     before_label = args.before_ref
     after_label = args.after_ref if args.after_ref != "WORKTREE" else "worktree"
-    if args.out_dir:
-        out_dir = Path(args.out_dir)
-    else:
-        out_dir = REPO / "eval" / "results" / ("%s-%s-vs-%s" % (date.today().isoformat(), before_label, after_label))
-    raw_dir = out_dir / "raw"
+    out_dir = Path(args.out_dir) if args.out_dir else REPO / "eval" / "results"
     out_dir.mkdir(parents=True, exist_ok=True)
+    base = "%s-%s-vs-%s" % (date.today().isoformat(), before_label, after_label)
+    report_path = out_dir / (base + ".md")
+    json_path = out_dir / (base + ".json")
+    cache_dir = out_dir / (".cache-" + base)
 
     if args.setup_dir:
         setup_root = Path(args.setup_dir)
         setup_root.mkdir(parents=True, exist_ok=True)
     else:
-        setup_root = Path(tempfile.mkdtemp(prefix="plain-voice-eval-"))
+        setup_root = out_dir / (".setups-" + base)
+        setup_root.mkdir(parents=True, exist_ok=True)
     print("setups in %s" % setup_root, flush=True)
+    print("cache in %s" % cache_dir, flush=True)
 
     before = materialize_pi(args.before_ref, setup_root / "before")
     after = materialize_pi(args.after_ref, setup_root / "after")
@@ -380,81 +561,135 @@ def main(argv=None):
     if args.humanizer_for in ("after", "both"):
         after.setdefault("skills", []).append(
             materialize_humanizer(args.humanizer_url, args.humanizer_ref, setup_root / "humanizer-after"))
+    # Plain-voice skill dir is the single --skill entry for the after setup
+    # and the first entry for the before setup; keep it addressable by name.
+    for setup in (before, after):
+        skills = setup.get("skills", [])
+        if "skill" in setup and setup["skill"] not in skills:
+            skills.insert(0, setup["skill"])
+        setup["skills"] = skills
 
     setups = {"before": before, "after": after}
-    # Alternate setups per draft so a slow/fast API spell falls on both evenly.
-    tasks = []
+
+    def cache_path(name, draft_id, rep):
+        return cache_dir / name / ("%s-%d.json" % (draft_id, rep))
+
+    # Rewrite stage. Without --resume every rewrite runs fresh; with it,
+    # cached rewrites without errors are reused as-is.
+    def need_rewrite(path):
+        if not args.resume or not path.exists():
+            return True
+        prior = load_record(path)
+        return bool(prior.get("error")) or not prior.get("text")
+
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        futs = {}
         for draft in drafts:
             for rep in range(args.repeats):
                 for name in ("before", "after"):
-                    path = raw_dir / name / ("%s-%d.json" % (draft["id"], rep))
-                    if path.exists():
-                        if not args.resume:
-                            continue
-                        try:
-                            prior = json.loads(path.read_text(encoding="utf-8"))
-                        except (json.JSONDecodeError, OSError):
-                            prior = {}
-                        if not prior.get("error"):
-                            continue
-                        path.unlink()  # redo failed rewrites so judges rerun on fresh text
-                    tasks.append(pool.submit(
+                    path = cache_path(name, draft["id"], rep)
+                    if not need_rewrite(path):
+                        continue
+                    # Alternate setups per draft inside the pool queue so a
+                    # slow or fast API spell falls on both sides evenly.
+                    futs[pool.submit(
                         rewrite_one, setups[name], draft, rep, path,
-                        args.model, args.thinking))
-        for t in tasks:
-            t.result()
+                        args.model, args.thinking)] = (name, draft["id"], rep)
+        for fut, (name, did, rep) in futs.items():
+            try:
+                fut.result()
+            except Exception as e:  # keep the error in the cache file
+                path = cache_path(name, did, rep)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(
+                    {"draft": did, "repeat": rep, "text": "", "input_tokens": 0,
+                     "output_tokens": 0, "total_tokens": 0, "seconds": 0.0,
+                     "gate": "ERROR", "gate_hits": 0, "attempts": 0,
+                     "pi_returncode": -1, "error": "runner: %s" % e,
+                     "tool_calls": 0, "reads": [], "read_skill": False,
+                     "read_patterns": False, "read_humanizer": False},
+                    indent=2), encoding="utf-8")
 
     records = {}
     for name in ("before", "after"):
         records[name] = []
         for draft in drafts:
             for rep in range(args.repeats):
-                path = raw_dir / name / ("%s-%d.json" % (draft["id"], rep))
-                records[name].append(json.loads(path.read_text(encoding="utf-8")))
+                rec = load_record(cache_path(name, draft["id"], rep))
+                if not rec.get("draft"):
+                    raise SystemExit("missing rewrite %s %s rep %d; rerun" % (name, draft["id"], rep))
+                records[name].append(rec)
 
-    # Facts judging, one judge call per rewrite.
-    def judge_facts_one(name, record, draft):
-        if record["error"] or record.get("facts_kept") is not None:
+    # Facts judging, one judge call per rewrite. Failed rewrites are not
+    # judged; they carry a facts error so the verdict refuses instead of
+    # counting their facts as lost.
+    by_draft = {d["id"]: d for d in drafts}
+
+    def judge_facts_one(name, record):
+        if record.get("error"):
+            record["facts_error"] = "rewrite failed, not judged: %s" % record["error"][:200]
+            record["facts_kept"] = 0
+            record["facts_added"] = 0
             return
-        kept, added, err = judge_facts(draft["facts"], record["text"], args.judge_model, args.judge_thinking)
+        if args.resume and record.get("facts_kept") is not None and not record.get("facts_error"):
+            return
+        draft = by_draft[record["draft"]]
+        kept, added, err = judge_facts(draft["facts"], record["text"],
+                                       args.judge_model, args.judge_thinking)
         if err:
             record["facts_error"] = err
             record["facts_kept"] = 0
             record["facts_added"] = 0
         else:
+            record.pop("facts_error", None)
             record["facts_kept"] = max(0, min(kept, len(draft["facts"])))
             record["facts_added"] = max(0, added)
 
-    by_draft = {d["id"]: d for d in drafts}
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = [pool.submit(judge_facts_one, n, r, by_draft[r["draft"]])
-                for n in ("before", "after") for r in records[n]
-                if r.get("facts_kept") is None]
+        futs = [pool.submit(judge_facts_one, n, r)
+                for n in ("before", "after") for r in records[n]]
         for f in futs:
             f.result()
     for name in ("before", "after"):
-        for draft in drafts:
-            for rep in range(args.repeats):
-                path = raw_dir / name / ("%s-%d.json" % (draft["id"], rep))
-                path.write_text(json.dumps(
-                    next(r for r in records[name] if r["draft"] == draft["id"] and r["repeat"] == rep),
-                    indent=2), encoding="utf-8")
+        for r in records[name]:
+            cache_path(name, r["draft"], r["repeat"]).write_text(
+                json.dumps(r, indent=2), encoding="utf-8")
 
     # Blind pairwise preference, one judge call per draft and repeat.
+    pairs_cache = cache_dir / "pairs.json"
+    prior_pairs = {}
+    if args.resume and pairs_cache.exists():
+        try:
+            for p in json.loads(pairs_cache.read_text(encoding="utf-8")):
+                prior_pairs[(p["draft"], p["repeat"])] = p
+        except (OSError, json.JSONDecodeError, KeyError):
+            prior_pairs = {}
+
+    def judge_pair_one(draft, rep):
+        key = (draft["id"], rep)
+        b = next(r for r in records["before"] if r["draft"] == draft["id"] and r["repeat"] == rep)
+        a = next(r for r in records["after"] if r["draft"] == draft["id"] and r["repeat"] == rep)
+        if b.get("error") or a.get("error"):
+            return {"draft": draft["id"], "repeat": rep, "result": "error",
+                    "error": "rewrite failed, not judged"}
+        if args.resume and key in prior_pairs:
+            prior = prior_pairs[key]
+            if prior.get("before_text") == b["text"] and prior.get("after_text") == a["text"]:
+                return prior
+        seed = pair_seed(draft["id"], rep, args.seed)
+        result, err = judge_pair(b["text"], a["text"],
+                                 args.judge_model, args.judge_thinking, seed)
+        return {"draft": draft["id"], "repeat": rep, "result": result, "error": err,
+                "before_text": b["text"], "after_text": a["text"]}
+
     pairs = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = {}
-        for draft in drafts:
-            for rep in range(args.repeats):
-                b = next(r for r in records["before"] if r["draft"] == draft["id"] and r["repeat"] == rep)
-                a = next(r for r in records["after"] if r["draft"] == draft["id"] and r["repeat"] == rep)
-                seed = args.seed * 100000 + hash((draft["id"], rep)) % 100000
-                futs[pool.submit(judge_pair, b["text"], a["text"],
-                                 args.judge_model, args.judge_thinking, seed)] = (draft["id"], rep)
-        for f, (did, rep) in futs.items():
-            result, err = f.result()
-            pairs.append({"draft": did, "repeat": rep, "result": result, "error": err})
+        futs = [pool.submit(judge_pair_one, d, rep)
+                for d in drafts for rep in range(args.repeats)]
+        for f in futs:
+            pairs.append(f.result())
+    pairs_cache.write_text(json.dumps(
+        sorted(pairs, key=lambda p: (p["draft"], p["repeat"])), indent=2), encoding="utf-8")
 
     summary_before = summarize(records["before"], facts_total)
     summary_after = summarize(records["after"], facts_total)
@@ -463,11 +698,26 @@ def main(argv=None):
             summary_after["wins"] += 1
         elif pair["result"] == "loss":
             summary_after["losses"] += 1
-        else:
+        elif pair["result"] == "tie":
             summary_after["ties"] += 1
+        else:
+            summary_after["pair_errors"] += 1
+            summary_before["pair_errors"] += 1
 
-    passed, reasons = decide_verdict(summary_before, summary_after)
-    verdict_line = "VERDICT: %s" % ("PASS: after is as good and as fast" if passed else "FAIL: after regressed")
+    blockers = verdict_blockers(
+        summary_before, summary_after,
+        args.humanizer_for in ("before", "both"),
+        args.humanizer_for in ("after", "both"))
+    if blockers:
+        verdict = "INCONCLUSIVE"
+        passed = False
+        reasons = blockers
+        verdict_line = "VERDICT: INCONCLUSIVE: refuse to pass or fail"
+    else:
+        passed, reasons = decide_verdict(summary_before, summary_after)
+        verdict = "PASS" if passed else "FAIL"
+        verdict_line = "VERDICT: %s" % ("PASS: after is as good and as fast" if passed
+                                        else "FAIL: after regressed")
 
     payload = {
         "before_ref": args.before_ref, "before_sha": resolve_sha(args.before_ref),
@@ -478,18 +728,21 @@ def main(argv=None):
         "judge_model": args.judge_model, "judge_thinking": args.judge_thinking,
         "repeats": args.repeats, "seed": args.seed,
         "summary": {"before": summary_before, "after": summary_after},
-        "reasons": reasons, "verdict": "PASS" if passed else "FAIL",
-        "pairs": sorted(pairs, key=lambda p: (p["draft"], p["repeat"])),
+        "reasons": reasons, "verdict": verdict,
+        "pairs": sorted(
+            [{k: p[k] for k in ("draft", "repeat", "result", "error") if k in p} for p in pairs],
+            key=lambda p: (p["draft"], p["repeat"])),
         "records": records,
     }
-    (out_dir / "eval.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    (out_dir / "report.md").write_text(render_report(payload, drafts), encoding="utf-8")
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    report_path.write_text(render_report(payload, drafts), encoding="utf-8")
 
     print(verdict_line)
     for reason in reasons:
         print("  " + reason)
-    print("report: %s" % (out_dir / "report.md"))
-    return 0 if passed else 1
+    print("report: %s" % report_path)
+    print("json: %s" % json_path)
+    return 0 if passed and not blockers else 1
 
 
 def render_report(payload, drafts):
@@ -518,9 +771,26 @@ def render_report(payload, drafts):
         "| Unsupported facts added | %d | %d |" % (b["facts_added"], a["facts_added"]),
         "| Pairwise wins/losses/ties (after) | | %d/%d/%d |" % (a["wins"], a["losses"], a["ties"]),
         "| Median seconds per rewrite | %.1f | %.1f |" % (b["median_seconds"], a["median_seconds"]),
-        "| Mean tokens per rewrite | %.0f | %.0f |" % (b["mean_tokens"], a["mean_tokens"]),
+        "| Mean total tokens per rewrite | %.0f | %.0f |" % (b["mean_tokens"], a["mean_tokens"]),
+        "| Rewrite errors | %d | %d |" % (b["rewrite_errors"], a["rewrite_errors"]),
+        "| Facts-judge errors | %d | %d |" % (b["facts_errors"], a["facts_errors"]),
+        "| Pairwise-judge errors | %d | %d |" % (b["pair_errors"], a["pair_errors"]),
         "",
-        "## %s" % ("PASS" if payload["verdict"] == "PASS" else "FAIL"),
+        "## Skill reads",
+        "",
+        "Counts of rewrites where the model opened each skill file with the read tool. "
+        "A setup that never reads its skill did not test the skill, so the verdict refuses.",
+        "",
+        "| Setup | SKILL.md | ai-patterns.md | Humanizer SKILL.md | Tool calls |",
+        "| --- | --- | --- | --- | --- |",
+        "| before | %d/%d | %d/%d | %d/%d | %d |" % (
+            b["skill_reads"], b["rewrites"], b["pattern_reads"], b["rewrites"],
+            b["humanizer_reads"], b["rewrites"], b["tool_calls"]),
+        "| after | %d/%d | %d/%d | %d/%d | %d |" % (
+            a["skill_reads"], a["rewrites"], a["pattern_reads"], a["rewrites"],
+            a["humanizer_reads"], a["rewrites"], a["tool_calls"]),
+        "",
+        "## %s" % payload["verdict"],
         "",
     ]
     lines += ["- " + r for r in payload["reasons"]] + [""]
@@ -533,27 +803,29 @@ def render_report(payload, drafts):
             by_id.setdefault(r["draft"], {}).setdefault(name, []).append(r)
     for draft in drafts:
         for name in ("before", "after"):
-            rows = by_id[draft["id"]][name]
-            kept = sum(x.get("facts_kept", 0) for x in rows)
+            rows = by_id.get(draft["id"], {}).get(name, [])
+            if not rows:
+                lines.append("| %s | %s | 0 | 0 | 0/%d | 0 | 0.0 | 0 |" % (
+                    draft["id"], name, len(draft["facts"]) * payload["repeats"]))
+                continue
+            kept = sum(x.get("facts_kept", 0) or 0 for x in rows)
             lines.append("| %s | %s | %d | %d | %d/%d | %d | %.1f | %.0f |" % (
                 draft["id"], name,
                 sum(1 for x in rows if x["gate"] != "PASS"),
                 sum(x["gate_hits"] for x in rows), kept, len(draft["facts"]) * payload["repeats"],
-                sum(x.get("facts_added", 0) for x in rows),
+                sum(x.get("facts_added", 0) or 0 for x in rows),
                 median([x["seconds"] for x in rows]),
-                mean([x["input_tokens"] + x["output_tokens"] for x in rows])))
-    lines += ["", "Raw outputs: eval.json beside this report.", ""]
+                mean([x.get("total_tokens", 0) for x in rows])))
+    lines += ["", "Raw outputs: the JSON file beside this report.", ""]
     lines += [
         "## Notes",
         "",
-        "- Gate findings are deterministic: the same working-tree hygiene gate "
-        "  scores both setups, so the hit gap is a property of the outputs, not the judge.",
+        "- Gate findings are deterministic: the same working-tree hygiene gate scores both "
+        "setups, so the hit gap is a property of the outputs, not the judge.",
         "- Facts-kept, facts-added, and pairwise wins come from one judge call per item; "
-        "  small gaps (here: 2 added facts, 2 gate hits) sit inside single-judge noise, "
-        "  but the pass rule counts any excess as a fail.",
-        "- Rewrite tasks alternate setups per draft so a slow or fast API spell falls "
-        "  on both sides evenly; an earlier run that batched all before-rewrites first "
-        "  showed a spurious after-is-slower gap that vanished once interleaved.",
+        "small gaps sit inside single-judge noise, but the pass rule counts any excess as a fail.",
+        "- Rewrite tasks alternate setups per draft so a slow or fast API spell falls on both "
+        "sides evenly.",
         "",
     ]
     return "\n".join(lines)
