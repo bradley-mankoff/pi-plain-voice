@@ -8,7 +8,7 @@ description: >
   terse compressed modes for anything another person will read later.
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Plain voice
@@ -20,13 +20,13 @@ or file path. Match wording and detail to the reader's stated level.
 Give comments as the reason behind the choice and the alternative
 passed over.
 
-Deeper checks live in the humanizer skill. Fast checks run through
+Deeper checks live in references/ai-patterns.md beside this file. Fast checks run through
 the hygiene gate below. Neither replaces the paragraph above; both
 enforce it.
 
 ## Rewrite process
 
-1. Read the source and mark each AI pattern (humanizer sections 1-35).
+1. Read the source and mark each AI pattern (patterns 1-35 in references/ai-patterns.md, and its false-positive list before flagging anything).
 2. Write a draft. Read it aloud. Check rhythm, details, simple verbs
    such as is and has, and the right level of formality.
 3. Ask two questions: what still sounds AI-generated, and did the
