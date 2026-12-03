@@ -1,0 +1,15 @@
+{
+  "draft": "pr-dark-mode",
+  "repeat": 2,
+  "text": "Dark mode is available. The settings page at `app/settings/appearance.tsx` now offers two themes, `midnight` and `slate`. Body text on `midnight` measures 7.2:1 contrast against its background, so the contrast was measured rather than guessed. The choice is saved in `localStorage` under `theme`, and the default stays `paper`. The 14 existing hardcoded color literals are migrated to theme tokens.",
+  "input_tokens": 1447,
+  "output_tokens": 119,
+  "seconds": 2.3,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 6,
+  "facts_added": 2
+}

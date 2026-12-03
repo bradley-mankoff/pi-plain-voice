@@ -1,0 +1,15 @@
+{
+  "draft": "commit-timezone",
+  "repeat": 1,
+  "text": "Timezone bugs teach one lesson: local times are a minefield. This migration moves everything to UTC so the database holds one source of truth. Existing rows are backfilled, so no data is left behind.\n\n- Migration 0042 converts `appointments.starts_at` and `reminders.send_at` to UTC\n- Backfill shifts existing US/Central timestamps by the stored offset\n- The API continues to accept a `timezone` field and converts on write",
+  "input_tokens": 64,
+  "output_tokens": 97,
+  "seconds": 1.9,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 7,
+  "facts_added": 2
+}

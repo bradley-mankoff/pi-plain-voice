@@ -1,0 +1,1 @@
+{"facts": ["avatar cache keys collided across sizes", "thumbnail sizes are 64 and 128 px", "size is now part of the cache key", "cache code lives in src/avatars/cache.py", "key prefix is first 8 chars of sha1 of source file", "entries expire after 24 hours"]}

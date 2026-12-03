@@ -1,0 +1,15 @@
+{
+  "draft": "commit-retry-backoff",
+  "repeat": 1,
+  "text": "Webhook retry delivery depends on reliability. This change uses exponential backoff so webhook retries run without manual intervention. Exponential backoff handles transient failures, so events do not fall through the cracks. This changes the notification pipeline.\n\n- Failed webhook deliveries retry up to 3 times, with a 2s base delay and a 30s cap.\n- Retries happen only on 429 and 5xx responses from `src/webhooks/sender.py`.\n- Each attempt is logged with its event id in `deliveries.log`.",
+  "input_tokens": 171,
+  "output_tokens": 268,
+  "seconds": 3.2,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 8,
+  "facts_added": 5
+}

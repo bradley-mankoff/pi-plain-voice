@@ -1,0 +1,15 @@
+{
+  "draft": "pr-export-csv",
+  "repeat": 2,
+  "text": "Users have asked for exports, and support tickets show the demand. This PR adds a CSV download that handles large workspaces.\n\n- Add an Export button to `app/reports/page.tsx` that produces `report-YYYYMMDD.csv`\n- Include exactly 6 columns: id, title, owner, status, created, updated\n- Cap exports at 10,000 rows; larger workspaces get the first 10,000 plus a notice\n- Escape commas and quotes per RFC 4180",
+  "input_tokens": 1862,
+  "output_tokens": 222,
+  "seconds": 2.9,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 6,
+  "facts_added": 4
+}

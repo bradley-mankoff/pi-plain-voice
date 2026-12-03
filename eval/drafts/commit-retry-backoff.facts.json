@@ -1,0 +1,1 @@
+{"facts": ["webhook retries use exponential backoff", "at most 3 retries per delivery", "base delay is 2 seconds", "delay cap is 30 seconds", "only 429 and 5xx responses are retried", "sender code lives in src/webhooks/sender.py", "each attempt is logged with event id", "log file is deliveries.log"]}

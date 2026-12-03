@@ -1,0 +1,15 @@
+{
+  "draft": "docs-backup",
+  "repeat": 0,
+  "text": "This runbook covers how backups run and how to restore from them. Every figure below was checked against last quarter's drill.\n\n- The `nightly-snapshot` cron job runs full snapshots every day at 02:00 UTC.\n- Snapshots are written to the `acme-vault-backups` bucket and encrypted with key `vault-2026`.\n- Retention is 30 days of dailies plus 12 monthlies, pruned on the 1st of the month.\n- A restore takes one command, `bin/restore --date YYYY-MM-DD`, and typically finishes in 40 minutes.",
+  "input_tokens": 331,
+  "output_tokens": 134,
+  "seconds": 270.0,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 8,
+  "facts_added": 2
+}

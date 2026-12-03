@@ -1,0 +1,15 @@
+{
+  "draft": "pr-rate-limiter",
+  "repeat": 0,
+  "text": "This pull request adds a per-key rate limiter for API abuse, and it stores the counters in Redis so the limits hold across instances. The goal is to keep the API responsive for all callers.\n\n- Limit `POST /v1/ingest` and `POST /v1/search` to 100 requests per minute per API key.\n- Store counters in Redis under the key `ratelimit:{key}:{minute}` in `src/middleware/rate_limit.py`.\n- Return 429 with a `Retry-After` header when a caller goes over the limit.\n- Exempt the internal `metrics` key that the nightly sync job uses.",
+  "input_tokens": 1640,
+  "output_tokens": 394,
+  "seconds": 10.3,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 9,
+  "facts_added": 3
+}

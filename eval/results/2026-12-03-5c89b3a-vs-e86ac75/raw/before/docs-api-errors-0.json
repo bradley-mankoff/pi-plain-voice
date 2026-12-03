@@ -1,0 +1,15 @@
+{
+  "draft": "docs-api-errors",
+  "repeat": 0,
+  "text": "Every error uses the same envelope, so a client handles errors the same way across endpoints. Codes are stable, so a client can switch on them.\n\n- Error bodies carry exactly 3 fields: `code`, `message`, `request_id`\n- `code` values look like `billing_card_declined`, never free text\n- `GET /v1/invoices/INV-2041` with an expired token returns `auth_token_expired` and HTTP 401\n- `request_id` matches the `x-request-id` response header",
+  "input_tokens": 210,
+  "output_tokens": 266,
+  "seconds": 3.6,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 6,
+  "facts_added": 2
+}

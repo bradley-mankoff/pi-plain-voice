@@ -1,0 +1,1 @@
+{"facts": ["repo to clone is acme/monorepo", "setup command is bin/setup", "setup takes about 2 hours on a fresh laptop", "setup time is mostly Xcode tools", "access contact is Priya Nair", "access channel is #eng-onboarding", "access target is the staging vault", "first task is a docs-only PR against docs/handbook", "deadline is first Friday, May 9"]}

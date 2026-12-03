@@ -1,0 +1,15 @@
+{
+  "draft": "commit-cache-key",
+  "repeat": 2,
+  "text": "This fix resolves cache collisions that were silently serving the wrong avatars. The cache key now includes the image size, so a request for one size no longer reuses an entry cached for another. The key prefix is the first 8 characters of the sha1 of the source file, which keeps keys short and unique.\n\n- Include the thumbnail size (64 or 128 px) in the avatar cache key in `src/avatars/cache.py`.\n- Use the first 8 characters of the sha1 of the source file as the key prefix.\n- Expire entries after 24 hours.",
+  "input_tokens": 192,
+  "output_tokens": 705,
+  "seconds": 6.7,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 6,
+  "facts_added": 2
+}

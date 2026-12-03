@@ -1,0 +1,1 @@
+{"facts": ["two new themes: midnight and slate", "themes added to settings page at app/settings/appearance.tsx", "midnight body text contrast is 7.2:1", "choice persisted in localStorage under theme", "default theme stays paper", "14 hardcoded color literals migrated to theme tokens"]}

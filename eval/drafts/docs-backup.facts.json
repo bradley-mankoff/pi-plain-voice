@@ -1,0 +1,1 @@
+{"facts": ["full snapshots run daily at 02:00 UTC", "job name is nightly-snapshot cron job", "snapshots land in acme-vault-backups bucket", "encrypted with key vault-2026", "retention is 30 days of dailies plus 12 monthlies", "pruning happens on the 1st", "restore command is bin/restore --date YYYY-MM-DD", "a restore typically takes 40 minutes"]}

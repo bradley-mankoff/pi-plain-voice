@@ -1,0 +1,15 @@
+{
+  "draft": "chat-review",
+  "repeat": 2,
+  "text": "I left 4 comments on your PR. The code is in good shape overall. The important comment is on `src/billing/prorate.py`: the proration math drops leap days, and that silently underbills February cohort renewals by about $1.20 per seat. Two of the remaining comments are small: the `README` example still shows the old `--since 30d` flag, which was removed in v2.4, and the test at `tests/test_prorate.py:88` needs a 2024 leap-year case. The fourth comment asks a question about the `backfill` command name.",
+  "input_tokens": 1447,
+  "output_tokens": 233,
+  "seconds": 2.7,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 8,
+  "facts_added": 0
+}

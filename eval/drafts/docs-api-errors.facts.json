@@ -1,0 +1,1 @@
+{"facts": ["error bodies carry exactly 3 fields: code, message, request_id", "code values look like billing_card_declined", "codes are never free text", "example endpoint is GET /v1/invoices/INV-2041", "expired token returns auth_token_expired with HTTP 401", "request_id matches the x-request-id response header"]}

@@ -1,0 +1,15 @@
+{
+  "draft": "chat-outage",
+  "repeat": 1,
+  "text": "Our API p99 in `us-central` spiked to 2.8s between 14:05 and 14:22 UTC today. The cause was a runaway backfill job. We killed the job at 14:22, and p99 is back to 0.4s. No requests failed; they were just slow.",
+  "input_tokens": 2101,
+  "output_tokens": 189,
+  "seconds": 2.6,
+  "gate": "PASS",
+  "gate_hits": 0,
+  "attempts": 1,
+  "pi_returncode": 0,
+  "error": "",
+  "facts_kept": 7,
+  "facts_added": 0
+}
