@@ -30,7 +30,6 @@ import shutil
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -51,7 +50,7 @@ THINKING_DEFAULT = "low"
 
 def mean(values):
     """Arithmetic mean of a non-empty list; 0.0 when empty."""
-    return sum(values) / len(values) if values else 0.0
+    return statistics.mean(values) if values else 0.0
 
 
 def median(values):
@@ -139,12 +138,13 @@ def verdict_blockers(summary_before, summary_after, before_needs_humanizer,
     return blockers
 
 
-def sh(*args, **kwargs):
+def run_capture(*args, **kwargs):
+    """Run a subprocess, capturing stdout/stderr as text."""
     return subprocess.run(args, capture_output=True, text=True, **kwargs)
 
 
 def resolve_sha(ref):
-    r = sh("git", "-C", str(REPO), "rev-parse", ref)
+    r = run_capture("git", "-C", str(REPO), "rev-parse", ref)
     return r.stdout.strip() if r.returncode == 0 else ref
 
 
@@ -162,7 +162,7 @@ def materialize_pi(ref, dest):
         shutil.copytree(REPO / "extensions", ext, dirs_exist_ok=True)
         shutil.copytree(REPO / "skills" / "plain-voice", skill, dirs_exist_ok=True)
         return {"extension": str(ext / "plain-voice.ts"), "skill": str(skill)}
-    if (dest / "SKILL.md").exists() or (skill / "SKILL.md").exists():
+    if (skill / "SKILL.md").exists():
         return {"extension": str(ext / "plain-voice.ts"), "skill": str(skill)}
     dest.mkdir(parents=True, exist_ok=True)
     archive = subprocess.run(
@@ -189,10 +189,10 @@ def materialize_humanizer(url, ref, dest):
         return str(skill_dir)
     src = dest / "src"
     if not (src / ".git").exists():
-        clone = sh("git", "clone", "--quiet", url, str(src))
+        clone = run_capture("git", "clone", "--quiet", url, str(src))
         if clone.returncode != 0:
             raise SystemExit("cannot clone %s: %s" % (url, clone.stderr.strip()[-500:]))
-    check = sh("git", "-C", str(src), "cat-file", "-e", ref)
+    check = run_capture("git", "-C", str(src), "cat-file", "-e", ref)
     if check.returncode != 0:
         raise SystemExit("humanizer ref %s not in clone of %s" % (ref, url))
     skill_dir.mkdir(parents=True, exist_ok=True)
@@ -211,6 +211,11 @@ def materialize_humanizer(url, ref, dest):
     return str(skill_dir)
 
 
+def skill_has_patterns(skill_dir):
+    """Whether this setup's skill tree holds references/ai-patterns.md."""
+    return (Path(skill_dir) / "references" / "ai-patterns.md").exists()
+
+
 def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
     """Prompt that forces the model to read this setup's own skill files.
 
@@ -223,12 +228,7 @@ def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
     skill as written."""
     skill_path = Path(skill_dir) / "SKILL.md"
     patterns_path = Path(skill_dir) / "references" / "ai-patterns.md"
-    if Path(skill_dir).exists():
-        has_patterns = patterns_path.exists()
-    else:
-        # Fake dir in unit tests: assume the after layout so the prompt
-        # still names both files unless the test builds a real tree.
-        has_patterns = True
+    has_patterns = skill_has_patterns(skill_dir)
     files = [str(skill_path)]
     if has_patterns:
         files.append(str(patterns_path))
@@ -374,6 +374,20 @@ def classify_reads(tool_calls, tool_ok=None):
     return paths, read_skill, read_patterns, read_humanizer, len(tool_calls)
 
 
+def pi_record(text="", parsed=None, seconds=0.0, returncode=-1, error="",
+             tool_calls=0, reads=(), read_skill=False, read_patterns=False,
+             read_humanizer=False):
+    """One rewrite/judge record shape, so the three run_pi exits agree."""
+    parsed = parsed or {}
+    return {"text": text, "input_tokens": parsed.get("input_tokens", 0),
+            "output_tokens": parsed.get("output_tokens", 0),
+            "total_tokens": parsed.get("total_tokens", 0),
+            "seconds": round(seconds, 1), "returncode": returncode,
+            "error": error, "tool_calls": tool_calls, "reads": list(reads),
+            "read_skill": read_skill, "read_patterns": read_patterns,
+            "read_humanizer": read_humanizer}
+
+
 def run_pi(prompt, model, thinking, extension=None, skills=(), timeout=600):
     """One headless pi call. Returns a dict with text, tokens, timing and reads."""
     cmd = [
@@ -389,28 +403,21 @@ def run_pi(prompt, model, thinking, extension=None, skills=(), timeout=600):
     try:
         proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"text": "", "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
-                "seconds": round(time.time() - start, 1), "returncode": -1,
-                "error": "timeout", "tool_calls": 0, "reads": [],
-                "read_skill": False, "read_patterns": False, "read_humanizer": False}
+        return pi_record(seconds=time.time() - start, error="timeout")
     seconds = time.time() - start
     parsed = parse_pi_output(proc.stdout)
     paths, read_skill, read_patterns, read_humanizer, call_count = classify_reads(
         parsed["tool_calls"], parsed.get("tool_ok"))
     if not parsed["text"]:
         err = "empty reply rc=%s: %s" % (proc.returncode, (proc.stderr or "").strip()[-300:])
-        return {"text": "", "input_tokens": parsed["input_tokens"],
-                "output_tokens": parsed["output_tokens"], "total_tokens": parsed["total_tokens"],
-                "seconds": round(seconds, 1), "returncode": proc.returncode,
-                "error": err, "tool_calls": call_count, "reads": paths,
-                "read_skill": read_skill, "read_patterns": read_patterns,
-                "read_humanizer": read_humanizer}
-    return {"text": parsed["text"], "input_tokens": parsed["input_tokens"],
-            "output_tokens": parsed["output_tokens"], "total_tokens": parsed["total_tokens"],
-            "seconds": round(seconds, 1), "returncode": proc.returncode,
-            "error": "", "tool_calls": call_count, "reads": paths,
-            "read_skill": read_skill, "read_patterns": read_patterns,
-            "read_humanizer": read_humanizer}
+        return pi_record(parsed=parsed, seconds=seconds, returncode=proc.returncode,
+                          error=err, tool_calls=call_count, reads=paths,
+                          read_skill=read_skill, read_patterns=read_patterns,
+                          read_humanizer=read_humanizer)
+    return pi_record(text=parsed["text"], parsed=parsed, seconds=seconds,
+                       returncode=proc.returncode, tool_calls=call_count, reads=paths,
+                       read_skill=read_skill, read_patterns=read_patterns,
+                       read_humanizer=read_humanizer)
 
 
 def gate_check(text):
@@ -802,8 +809,8 @@ def main(argv=None):
             summary_after["pair_errors"] += 1
             summary_before["pair_errors"] += 1
 
-    before_has_patterns = (Path(before["skill"]) / "references" / "ai-patterns.md").exists()
-    after_has_patterns = (Path(after["skill"]) / "references" / "ai-patterns.md").exists()
+    before_has_patterns = skill_has_patterns(before["skill"])
+    after_has_patterns = skill_has_patterns(after["skill"])
     blockers = verdict_blockers(
         summary_before, summary_after,
         args.humanizer_for in ("before", "both"),

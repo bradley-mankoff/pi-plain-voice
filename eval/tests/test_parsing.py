@@ -263,11 +263,20 @@ class TestBlockers(unittest.TestCase):
 
 class TestPrompt(unittest.TestCase):
     def test_prompt_names_skill_files(self):
-        prompt = build_rewrite_prompt("draft", "/s/skills/plain-voice", ["/h/skill"])
-        self.assertIn("/s/skills/plain-voice/SKILL.md", prompt)
-        self.assertIn("ai-patterns.md", prompt)
-        self.assertIn("/h/skill/SKILL.md", prompt)
-        self.assertIn("read tool", prompt)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "skills" / "plain-voice"
+            (skill / "references").mkdir(parents=True)
+            (skill / "SKILL.md").write_text("plain voice")
+            (skill / "references" / "ai-patterns.md").write_text("patterns")
+            human = Path(tmp) / "humanizer" / "skill"
+            human.mkdir(parents=True)
+            (human / "SKILL.md").write_text("humanizer")
+            prompt = build_rewrite_prompt("draft", str(skill), [str(human)])
+            self.assertIn(str(skill / "SKILL.md"), prompt)
+            self.assertIn("ai-patterns.md", prompt)
+            self.assertIn(str(human / "SKILL.md"), prompt)
+            self.assertIn("read tool", prompt)
 
     def test_before_setup_names_only_files_it_has(self):
         import tempfile
