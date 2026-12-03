@@ -23,6 +23,7 @@ one JSON file, no raw folder.
 """
 
 import argparse
+import hashlib
 import json
 import random
 import shutil
@@ -104,12 +105,18 @@ def decide_verdict(before, after):
     return gate_ok and facts_ok and pair_ok and time_ok and tokens_ok, reasons
 
 
-def verdict_blockers(summary_before, summary_after, before_needs_humanizer, after_needs_humanizer):
-    """Reasons the verdict must refuse to pass or fail. Empty means proceed."""
+def verdict_blockers(summary_before, summary_after, before_needs_humanizer,
+                       after_needs_humanizer, before_needs_patterns=True,
+                       after_needs_patterns=True):
+    """Reasons the verdict must refuse to pass or fail. Empty means proceed.
+
+    before/after_needs_patterns is False for setups whose skill tree has no
+    references/ai-patterns.md (the 5c89b3a baseline): such a setup cannot
+    read a file it does not have, so the pattern check does not apply."""
     blockers = []
-    for name, summary, needs_humanizer in (
-        ("before", summary_before, before_needs_humanizer),
-        ("after", summary_after, after_needs_humanizer),
+    for name, summary, needs_humanizer, needs_patterns in (
+        ("before", summary_before, before_needs_humanizer, before_needs_patterns),
+        ("after", summary_after, after_needs_humanizer, after_needs_patterns),
     ):
         if summary.get("rewrite_errors"):
             blockers.append(
@@ -123,7 +130,7 @@ def verdict_blockers(summary_before, summary_after, before_needs_humanizer, afte
         if not summary.get("skill_reads"):
             blockers.append(
                 "%s rewrites never read its plain-voice SKILL.md; the eval did not test the skill" % name)
-        elif not summary.get("pattern_reads"):
+        elif needs_patterns and not summary.get("pattern_reads"):
             blockers.append(
                 "%s rewrites never read references/ai-patterns.md; the eval did not test the reference" % name)
         if needs_humanizer and not summary.get("humanizer_reads"):
@@ -142,29 +149,35 @@ def resolve_sha(ref):
 
 
 def materialize_pi(ref, dest):
-    """Extract extension + skill for a pi-plain-voice ref, or copy the worktree."""
+    """Extract extension + skill for a pi-plain-voice ref, or copy the worktree.
+
+    The WORKTREE ref is always recopied so later runs test the current
+    files; pinned refs are cached because their content cannot change."""
     ext = dest / "extensions"
     skill = dest / "skills" / "plain-voice"
+    if ref == "WORKTREE":
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(REPO / "extensions", ext, dirs_exist_ok=True)
+        shutil.copytree(REPO / "skills" / "plain-voice", skill, dirs_exist_ok=True)
+        return {"extension": str(ext / "plain-voice.ts"), "skill": str(skill)}
     if (dest / "SKILL.md").exists() or (skill / "SKILL.md").exists():
         return {"extension": str(ext / "plain-voice.ts"), "skill": str(skill)}
     dest.mkdir(parents=True, exist_ok=True)
-    if ref == "WORKTREE":
-        shutil.copytree(REPO / "extensions", ext, dirs_exist_ok=True)
-        shutil.copytree(REPO / "skills" / "plain-voice", skill, dirs_exist_ok=True)
-    else:
-        archive = subprocess.run(
-            ["git", "-C", str(REPO), "archive", ref,
-             "extensions/plain-voice.ts", "skills/plain-voice"],
-            capture_output=True,
-        )
-        if archive.returncode != 0:
-            raise SystemExit("cannot archive %s: %s" % (ref, archive.stderr.decode()[-300:]))
-        tar = subprocess.run(
-            ["tar", "-x", "-C", str(dest)], input=archive.stdout,
-            capture_output=True,
-        )
-        if tar.returncode != 0:
-            raise SystemExit("cannot unpack %s" % ref)
+    archive = subprocess.run(
+        ["git", "-C", str(REPO), "archive", ref,
+         "extensions/plain-voice.ts", "skills/plain-voice"],
+        capture_output=True,
+    )
+    if archive.returncode != 0:
+        raise SystemExit("cannot archive %s: %s" % (ref, archive.stderr.decode()[-300:]))
+    tar = subprocess.run(
+        ["tar", "-x", "-C", str(dest)], input=archive.stdout,
+        capture_output=True,
+    )
+    if tar.returncode != 0:
+        raise SystemExit("cannot unpack %s" % ref)
     return {"extension": str(ext / "plain-voice.ts"), "skill": str(skill)}
 
 
@@ -199,22 +212,44 @@ def materialize_humanizer(url, ref, dest):
 
 
 def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
-    """Prompt that forces the model to read the skill files before rewriting."""
-    files = [str(Path(skill_dir) / "SKILL.md"),
-             str(Path(skill_dir) / "references" / "ai-patterns.md")]
+    """Prompt that forces the model to read this setup's own skill files.
+
+    Each setup names only the files it actually has: the before setup
+    (5c89b3a) has its own SKILL.md plus the humanizer SKILL.md it points
+    at; the after setup has its SKILL.md plus references/ai-patterns.md.
+    The wording follows the same split so the before prompt never
+    mentions patterns 1-35 in a file that does not exist there. The model
+    then follows whichever skill it opened, so the eval measures the
+    skill as written."""
+    skill_path = Path(skill_dir) / "SKILL.md"
+    patterns_path = Path(skill_dir) / "references" / "ai-patterns.md"
+    if Path(skill_dir).exists():
+        has_patterns = patterns_path.exists()
+    else:
+        # Fake dir in unit tests: assume the after layout so the prompt
+        # still names both files unless the test builds a real tree.
+        has_patterns = True
+    files = [str(skill_path)]
+    if has_patterns:
+        files.append(str(patterns_path))
     for h in humanizer_dirs:
         files.append(str(Path(h) / "SKILL.md"))
     read_list = "\n".join("- %s" % f for f in files)
+    if has_patterns:
+        follow = ("Then follow the rewrite process in SKILL.md (and patterns 1-35 in "
+                  "references/ai-patterns.md) to rewrite the draft below.\n")
+    else:
+        follow = ("Then follow the rewrite process in SKILL.md (and sections 1-35 in "
+                  "the humanizer skill it points to) to rewrite the draft below.\n")
     return (
         "You are rewriting with the plain-voice skill. Before writing, use the read tool "
         "to open each of these files:\n%s\n"
-        "Then follow the rewrite process in SKILL.md (and patterns 1-35 in "
-        "references/ai-patterns.md) to rewrite the draft below.\n"
+        "%s"
         "Rewrite the following draft in plain artifact voice: full sentences, full words, "
         "concrete actors and actions, each claim beside its evidence. "
         "Keep every fact, name, number, date, and claim. Add none. "
         "Return only the final text, with no explanation and no surrounding quotes.\n\n---\n%s"
-        % (read_list, draft_text)
+        % (read_list, follow, draft_text)
     )
 
 
@@ -224,21 +259,46 @@ def parse_pi_output(stdout):
     Counts input + cacheRead + cacheWrite + output across every turn_end, so
     cached prompt tokens and multi-turn reads are not lost. Text is the last
     non-empty assistant text. Tool calls are deduped by id because turn_end
-    repeats the message_end that already carried them.
+    repeats the message_end that already carried them. Tool results ride in
+    turn_end.toolResults, tool_execution_end, and role=toolResult messages;
+    per-call success is collected alongside so a failed read (ENOENT) is not
+    counted as a read.
     Returns dict with text, input_tokens (input-side sum), output_tokens,
-    total_tokens, tool_calls (dict id -> call), in order of first sight.
+    total_tokens, tool_calls (dict id -> call), tool_ok (dict id -> bool),
+    in order of first sight.
     """
     text = ""
     in_sum, out_sum, read_sum, write_sum = 0, 0, 0, 0
     calls = {}
+    ok = {}
+    def mark(tid, is_error):
+        if not tid:
+            return
+        if is_error:
+            ok[tid] = False
+        else:
+            ok.setdefault(tid, True)
     for line in stdout.splitlines():
         try:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
         mtype = obj.get("type")
+        if mtype == "tool_execution_end":
+            mark(obj.get("toolCallId"), bool(obj.get("isError")))
+            continue
         msg = obj.get("message")
         if not isinstance(msg, dict):
+            continue
+        if msg.get("role") == "toolResult" and msg.get("toolCallId"):
+            mark(msg.get("toolCallId"), bool(msg.get("isError")))
+            content = msg.get("content") or []
+            # Some harnesses embed the error only in the text.
+            if not msg.get("isError") and isinstance(content, list):
+                joined = " ".join(
+                    str(p.get("text", "")) for p in content if isinstance(p, dict))
+                if "ENOENT" in joined or "no such file" in joined.lower():
+                    ok[msg.get("toolCallId")] = False
             continue
         if mtype == "turn_end":
             usage = msg.get("usage") or {}
@@ -262,6 +322,11 @@ def parse_pi_output(stdout):
             for p in msg.get("content") or []:
                 if isinstance(p, dict) and p.get("type") == "toolCall" and p.get("id"):
                     calls.setdefault(p["id"], p)
+            continue
+        if mtype == "turn_end":
+            for tr in obj.get("toolResults") or []:
+                if isinstance(tr, dict) and tr.get("toolCallId"):
+                    mark(tr.get("toolCallId"), bool(tr.get("isError")))
     input_side = in_sum + read_sum + write_sum
     return {
         "text": text,
@@ -269,18 +334,25 @@ def parse_pi_output(stdout):
         "output_tokens": out_sum,
         "total_tokens": input_side + out_sum,
         "tool_calls": calls,
+        "tool_ok": ok,
     }
 
 
-def classify_reads(tool_calls):
+def classify_reads(tool_calls, tool_ok=None):
     """Which skill files the model opened with the read tool.
 
+    A read counts only when its tool result has no error: tool_ok maps
+    call id -> True/False from parse_pi_output. When tool_ok is None
+    (unit tests that build calls by hand), every call counts as before.
     Returns (paths, read_skill, read_patterns, read_humanizer, call_count).
-    read_skill excludes humanizer paths so the two skills are counted apart.
+    paths holds only the successful reads. read_skill excludes humanizer
+    paths so the two skills are counted apart.
     """
     paths = []
-    for call in tool_calls.values():
+    for cid, call in tool_calls.items():
         if not isinstance(call, dict) or call.get("name") != "read":
+            continue
+        if tool_ok is not None and not tool_ok.get(cid, False):
             continue
         args = call.get("arguments") or {}
         paths.append(str(args.get("path", "")))
@@ -323,7 +395,8 @@ def run_pi(prompt, model, thinking, extension=None, skills=(), timeout=600):
                 "read_skill": False, "read_patterns": False, "read_humanizer": False}
     seconds = time.time() - start
     parsed = parse_pi_output(proc.stdout)
-    paths, read_skill, read_patterns, read_humanizer, call_count = classify_reads(parsed["tool_calls"])
+    paths, read_skill, read_patterns, read_humanizer, call_count = classify_reads(
+        parsed["tool_calls"], parsed.get("tool_ok"))
     if not parsed["text"]:
         err = "empty reply rc=%s: %s" % (proc.returncode, (proc.stderr or "").strip()[-300:])
         return {"text": "", "input_tokens": parsed["input_tokens"],
@@ -442,11 +515,31 @@ def load_drafts(drafts_dir):
     return drafts
 
 
+def fingerprint_setup(setup):
+    """Hash of the skill + extension files so the cache knows when they change.
+
+    A WORKTREE rerun after editing the skill must not reuse rewrites made
+    with the old files, even with --resume. Pinned refs hash stably."""
+    h = hashlib.sha1()
+    for key in ("skill", "extension"):
+        p = Path(setup.get(key, ""))
+        if p.is_file():
+            h.update(p.read_bytes())
+        elif p.is_dir():
+            for f in sorted(p.rglob("*")):
+                if f.is_file() and ".git" not in f.parts:
+                    h.update(f.relative_to(p).as_posix().encode())
+                    h.update(f.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()[:12]
+
+
 def rewrite_one(setup, draft, rep, out_path, model, thinking, max_attempts=3):
     """Run one rewrite, writing the record to out_path. Always runs pi."""
     prompt = build_rewrite_prompt(
         draft["text"], setup["skill"],
         [s for s in setup.get("skills", []) if "humanizer" in s])
+    fingerprint = fingerprint_setup(setup)
     text, res = "", {}
     attempts = 0
     for attempts in range(1, max_attempts + 1):
@@ -458,6 +551,7 @@ def rewrite_one(setup, draft, rep, out_path, model, thinking, max_attempts=3):
     verdict, hits = gate_check(text) if not res.get("error") else ("ERROR", 0)
     record = {
         "draft": draft["id"], "repeat": rep, "text": text,
+        "setup_fingerprint": fingerprint,
         "input_tokens": res.get("input_tokens", 0),
         "output_tokens": res.get("output_tokens", 0),
         "total_tokens": res.get("total_tokens", 0),
@@ -570,16 +664,20 @@ def main(argv=None):
         setup["skills"] = skills
 
     setups = {"before": before, "after": after}
+    fingerprints = {n: fingerprint_setup(s) for n, s in setups.items()}
 
     def cache_path(name, draft_id, rep):
         return cache_dir / name / ("%s-%d.json" % (draft_id, rep))
 
     # Rewrite stage. Without --resume every rewrite runs fresh; with it,
-    # cached rewrites without errors are reused as-is.
-    def need_rewrite(path):
+    # cached rewrites without errors are reused as-is, unless the skill
+    # files changed (different fingerprint) so a WORKTREE edit reruns.
+    def need_rewrite(path, name):
         if not args.resume or not path.exists():
             return True
         prior = load_record(path)
+        if prior.get("setup_fingerprint") != fingerprints[name]:
+            return True
         return bool(prior.get("error")) or not prior.get("text")
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
@@ -588,7 +686,7 @@ def main(argv=None):
             for rep in range(args.repeats):
                 for name in ("before", "after"):
                     path = cache_path(name, draft["id"], rep)
-                    if not need_rewrite(path):
+                    if not need_rewrite(path, name):
                         continue
                     # Alternate setups per draft inside the pool queue so a
                     # slow or fast API spell falls on both sides evenly.
@@ -704,10 +802,13 @@ def main(argv=None):
             summary_after["pair_errors"] += 1
             summary_before["pair_errors"] += 1
 
+    before_has_patterns = (Path(before["skill"]) / "references" / "ai-patterns.md").exists()
+    after_has_patterns = (Path(after["skill"]) / "references" / "ai-patterns.md").exists()
     blockers = verdict_blockers(
         summary_before, summary_after,
         args.humanizer_for in ("before", "both"),
-        args.humanizer_for in ("after", "both"))
+        args.humanizer_for in ("after", "both"),
+        before_has_patterns, after_has_patterns)
     if blockers:
         verdict = "INCONCLUSIVE"
         passed = False

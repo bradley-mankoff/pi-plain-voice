@@ -16,6 +16,8 @@ from run import (
     build_rewrite_prompt,
     classify_reads,
     decide_verdict,
+    fingerprint_setup,
+    materialize_pi,
     pair_seed,
     parse_facts_reply,
     parse_pair_reply,
@@ -85,6 +87,36 @@ class TestParsePi(unittest.TestCase):
         self.assertEqual(parsed["text"], "")
         self.assertEqual(parsed["total_tokens"], 0)
 
+    def test_failed_read_marked_not_ok(self):
+        out = "\n".join([
+            turn_end(None, {"input": 10, "output": 5}, [read_call("c1", "/x/missing.md")]),
+            json.dumps({"type": "tool_execution_end", "toolCallId": "c1",
+                        "toolName": "read", "isError": True,
+                        "result": {"content": [{"type": "text", "text": "ENOENT"}]}}),
+            turn_end("done", {"input": 5, "output": 5}),
+        ])
+        parsed = parse_pi_output(out)
+        self.assertIn("c1", parsed["tool_calls"])
+        self.assertFalse(parsed["tool_ok"].get("c1", True))
+        _, skill, patterns, _, _ = classify_reads(parsed["tool_calls"], parsed["tool_ok"])
+        self.assertFalse(skill)
+        self.assertFalse(patterns)
+
+    def test_successful_read_marked_ok_via_turn_toolresults(self):
+        out = "\n".join([
+            turn_end(None, {"input": 10, "output": 5},
+                     [read_call("c9", "/x/skills/plain-voice/SKILL.md")]),
+            json.dumps({"type": "turn_end",
+                        "message": {"role": "assistant", "content": [], "usage": {}},
+                        "toolResults": [{"toolCallId": "c9", "toolName": "read",
+                                         "isError": False}]}),
+            turn_end("done", {"input": 5, "output": 5}),
+        ])
+        parsed = parse_pi_output(out)
+        self.assertTrue(parsed["tool_ok"].get("c9"))
+        _, skill, _, _, _ = classify_reads(parsed["tool_calls"], parsed["tool_ok"])
+        self.assertTrue(skill)
+
 
 class TestClassifyReads(unittest.TestCase):
     def test_skill_and_patterns(self):
@@ -108,6 +140,18 @@ class TestClassifyReads(unittest.TestCase):
         self.assertFalse(patterns)
         self.assertFalse(human)
         self.assertEqual(n, 0)
+
+    def test_failed_read_does_not_count(self):
+        calls = {"c1": read_call("c1", "/x/skills/plain-voice/references/ai-patterns.md")}
+        paths, skill, patterns, _, _ = classify_reads(calls, {"c1": False})
+        self.assertEqual(paths, [])
+        self.assertFalse(patterns)
+        self.assertFalse(skill)
+
+    def test_failed_read_keeps_call_count(self):
+        calls = {"c1": read_call("c1", "/x/skills/plain-voice/SKILL.md")}
+        _, _, _, _, n = classify_reads(calls, {"c1": False})
+        self.assertEqual(n, 1)
 
 
 class TestJudgeParsing(unittest.TestCase):
@@ -204,6 +248,18 @@ class TestBlockers(unittest.TestCase):
         self.assertTrue(verdict_blockers(b, self.clean(), True, False))
         self.assertEqual(verdict_blockers(b, self.clean(), False, False), [])
 
+    def test_pattern_check_skipped_when_setup_has_no_file(self):
+        b = self.clean()
+        b["pattern_reads"] = 0
+        # Baseline setup without ai-patterns.md: no blocker.
+        self.assertEqual(
+            verdict_blockers(b, self.clean(), False, False, False, True), [])
+        # After setup with the file still blocks.
+        a = self.clean()
+        a["pattern_reads"] = 0
+        self.assertTrue(
+            verdict_blockers(self.clean(), a, False, False, False, True))
+
 
 class TestPrompt(unittest.TestCase):
     def test_prompt_names_skill_files(self):
@@ -212,6 +268,55 @@ class TestPrompt(unittest.TestCase):
         self.assertIn("ai-patterns.md", prompt)
         self.assertIn("/h/skill/SKILL.md", prompt)
         self.assertIn("read tool", prompt)
+
+    def test_before_setup_names_only_files_it_has(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "skills" / "plain-voice"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("plain voice, see humanizer")
+            human = Path(tmp) / "humanizer" / "skill"
+            human.mkdir(parents=True)
+            (human / "SKILL.md").write_text("humanizer")
+            prompt = build_rewrite_prompt("draft", str(skill), [str(human)])
+            self.assertIn(str(skill / "SKILL.md"), prompt)
+            self.assertIn(str(human / "SKILL.md"), prompt)
+            self.assertNotIn("ai-patterns.md", prompt)
+            self.assertNotIn("patterns 1-35", prompt)
+            self.assertIn("humanizer", prompt.lower())
+
+    def test_after_setup_names_patterns(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "skills" / "plain-voice"
+            (skill / "references").mkdir(parents=True)
+            (skill / "SKILL.md").write_text("plain voice")
+            (skill / "references" / "ai-patterns.md").write_text("patterns")
+            prompt = build_rewrite_prompt("draft", str(skill), [])
+            self.assertIn("ai-patterns.md", prompt)
+            self.assertIn("patterns 1-35", prompt)
+
+    def test_worktree_recopied_not_cached(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "after"
+            first = materialize_pi("WORKTREE", dest)
+            self.assertTrue(Path(first["skill"]).exists())
+            marker = Path(first["skill"]) / "STALE.md"
+            marker.write_text("stale")
+            second = materialize_pi("WORKTREE", dest)
+            self.assertFalse((Path(second["skill"]) / "STALE.md").exists())
+
+    def test_fingerprint_changes_with_skill(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "skill"
+            skill.mkdir()
+            (skill / "SKILL.md").write_text("v1")
+            setup = {"skill": str(skill), "extension": str(skill / "missing.ts")}
+            f1 = fingerprint_setup(setup)
+            (skill / "SKILL.md").write_text("v2")
+            self.assertNotEqual(f1, fingerprint_setup(setup))
 
 
 class TestReport(unittest.TestCase):

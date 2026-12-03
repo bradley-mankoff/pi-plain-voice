@@ -63,8 +63,9 @@ library only) rewrites each draft 3 times per setup, headless with
 pi, then measures hygiene gate findings, facts kept (judge model),
 blind pairwise preference (judge model), and seconds plus total tokens
 per rewrite (input + cacheRead + cacheWrite + output, summed over all
-turns). Each rewrite must open SKILL.md and references/ai-patterns.md
-with the read tool (plus the humanizer SKILL.md for the baseline setup);
+turns). Each rewrite must open its setup's own skill files with the
+read tool (the before setup: SKILL.md plus the humanizer SKILL.md it
+points at; the after setup: SKILL.md plus references/ai-patterns.md);
 the report counts those reads per setup, and a setup that never reads its
 skill makes the verdict refuse instead of passing or failing. Judge or
 rewrite errors are counted in the report and also refuse a verdict.
