@@ -53,6 +53,8 @@ sending prose drafts.
 
 ## License
 
-MIT. The bundled humanizer rules derive from
+MIT. The AI writing patterns in skills/plain-voice/references/ai-patterns.md
+are adapted from the humanizer skill by Siqi Chen (MIT, Copyright (c) 2025
+Siqi Chen), which draws on
 [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing),
 maintained by WikiProject AI Cleanup.
