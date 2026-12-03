@@ -1,0 +1,1 @@
+{"facts": ["API p99 spiked to 2.8s", "affected region is us-central", "spike window is 14:05 to 14:22 UTC today", "cause was a runaway backfill job", "job was stopped at 14:22", "p99 is back to 0.4s", "no requests failed, only slow"]}

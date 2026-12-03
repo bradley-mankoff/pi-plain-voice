@@ -1,0 +1,1 @@
+{"facts": ["Export button added to app/reports/page.tsx", "filename format is report-YYYYMMDD.csv", "exactly 6 columns: id, title, owner, status, created, updated", "exports capped at 10,000 rows", "oversize exports include first 10,000 rows plus a notice", "commas and quotes escaped per RFC 4180"]}

@@ -7,3 +7,6 @@ node_modules/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+__pycache__/
+eval/results/.cache-*/
+eval/results/.setups-*/

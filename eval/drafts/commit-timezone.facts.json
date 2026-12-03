@@ -1,0 +1,1 @@
+{"facts": ["migration number is 0042", "appointments.starts_at converted to UTC", "reminders.send_at converted to UTC", "existing rows are backfilled", "existing timestamps are US/Central shifted by stored offset", "API still accepts a timezone field", "conversion happens on write"]}

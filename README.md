@@ -51,6 +51,43 @@ Hygiene gate scripts stay manual. No hook or extension runs them
 automatically; the agent runs the gate before committing docs or
 sending prose drafts.
 
+## Before/after eval
+
+`eval/` proves plain-voice rewrites as well and as fast without the
+humanizer skill, and re-proves it after every change to the skill,
+its reference file, or the extension prompt. `eval/drafts/` holds 12
+deliberately AI-sounding drafts (3 commit messages, 3 PR descriptions,
+3 docs sections, 3 chat replies), each with a `.facts.json` file
+listing every fact the rewrite must keep. `eval/run.py` (standard
+library only) rewrites each draft 3 times per setup, headless with
+pi, then measures hygiene gate findings, facts kept (judge model),
+blind pairwise preference (judge model), and seconds plus total tokens
+per rewrite (input + cacheRead + cacheWrite + output, summed over all
+turns). Each rewrite must open its setup's own skill files with the
+read tool (the before setup: SKILL.md plus the humanizer SKILL.md it
+points at; the after setup: SKILL.md plus references/ai-patterns.md);
+the report counts those reads per setup, and a setup that never reads its
+skill makes the verdict refuse instead of passing or failing. Judge or
+rewrite errors are counted in the report and also refuse a verdict.
+Rerun it whenever the skill, `ai-patterns.md`, or the
+extension prompt changes:
+
+```sh
+python3 eval/run.py --jobs 6 --resume
+```
+
+Flags pick the two setups (`--before-ref`, `--after-ref`, defaulting
+to the 5c89b3a baseline and the working tree), the rewrite model
+(`--model`, `--thinking`), and the judge model (`--judge-model`).
+The A/B order seed is stable across processes, so reruns repeat the same
+pairings. The script prints a VERDICT line (PASS, FAIL, or INCONCLUSIVE
+when errors or unread skills refuse a verdict), exits 0 on pass and 1
+otherwise, and writes `eval/results/<date>-<before>-vs-<after>.md` with
+raw outputs as the JSON file beside it. Hidden `.cache-<...>` and
+`.setups-<...>` folders beside them hold resume state and stay out of git.
+The eval calls models, so it stays
+out of FACTORY_CHECK; committed reports are the evidence.
+
 ## License
 
 MIT. The AI writing patterns in skills/plain-voice/references/ai-patterns.md

@@ -1,0 +1,1 @@
+Great question — moreover, transparency is crucial here. Our API p99 in `us-central` spiked to 2.8s between 14:05 and 14:22 UTC today, and the culprit was a robustly obvious one: a runaway backfill job. Furthermore, the fix is already seamless — we killed the job at 14:22 and p99 is back to 0.4s. It's important to note that no requests failed; they were just slow.
