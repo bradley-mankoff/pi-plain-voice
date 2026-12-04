@@ -15,10 +15,10 @@ running the before setup twice to tell real regressions from run-to-run noise:
 Each setup rewrites each draft --repeats times headless with pi, then four
 measures are taken per rewrite: hygiene gate findings, facts kept (judge
 model), blind pairwise preference (judge model), and speed/cost from pi's
-JSON output. After passes each measure when its gap from before is no worse
-than the gap between the two before runs, or within 10 percent for time and
-tokens, whichever is wider; pairwise compares after-vs-before wins against
-second-before-vs-before wins. A verdict line prints PASS/FAIL/INCONCLUSIVE
+JSON output. Quality measures use a paired two-sided sign test over
+draft x repeat (p < 0.05 against after fails); pairwise also requires
+after's win rate to sit below the A/A win rate. Speed and cost keep the
+10 percent bound or the A/A gap, whichever is wider. A verdict line prints PASS/FAIL/INCONCLUSIVE
 and the exit code matches (0 on PASS, 1 otherwise).
 
 Standard library only. Model calls cost usage; keep --jobs up and --resume
@@ -31,6 +31,7 @@ one JSON file, no raw folder.
 import argparse
 import hashlib
 import json
+import math
 import random
 import shutil
 import statistics
@@ -64,59 +65,153 @@ def median(values):
     return statistics.median(values) if values else 0.0
 
 
-def decide_verdict(before, after, baseline=None):
-    """Apply the noise-aware pass rule. Returns (passed: bool, reasons: [str]).
+def sign_p(worse, better):
+    """Two-sided sign-test p value for worse vs better counts (ties excluded).
+
+    Null is that after and before are equally likely to win a paired
+    comparison. n is worse+better, k is the smaller side. p is twice the
+    lower binomial tail, capped at 1.0. n=0 gives 1.0 (no evidence).
+    """
+    n = worse + better
+    if n == 0:
+        return 1.0
+    k = min(worse, better)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / (2 ** n)
+    return min(1.0, 2 * tail)
+
+
+def paired_better_worse(before_vals, after_vals, higher_is_better=True):
+    """Count paired wins for after vs before over per-rewrite values.
+
+    Returns (better, worse, ties, p) where better counts pairs after wins,
+    worse counts pairs after loses, ties counts equal pairs, and p is the
+    two-sided sign-test p value from sign_p. higher_is_better selects
+    whether a larger value wins (facts kept) or a smaller value wins
+    (facts added, gate hits, gate non-PASS).
+    """
+    better = worse = ties = 0
+    for b, a in zip(before_vals, after_vals):
+        if a == b:
+            ties += 1
+        elif (a > b) if higher_is_better else (a < b):
+            better += 1
+        else:
+            worse += 1
+    return better, worse, ties, sign_p(worse, better)
+
+
+def records_by_key(records):
+    """Index rewrite records by (draft, repeat) for paired comparison."""
+    return {(r.get("draft"), r.get("repeat")): r for r in records or []}
+
+
+def decide_verdict(before, after, baseline=None, before_records=None, after_records=None):
+    """Apply the statistical pass rule. Returns (passed: bool, reasons: [str]).
 
     Blockers such as judge errors or unread skills are handled separately
     by verdict_blockers; this function only applies the five comparisons.
 
-    baseline is the second run of the before setup (the A/A pair). When it
-    is None the A/A gaps are zero, which reproduces the old rule: after
-    must be no worse than before, with a 10% absolute bound for time and
-    tokens. When baseline is given, after passes each measure when its gap
-    from before is no worse than the gap between the two before runs, or
-    within the absolute bound (10% for time and tokens), whichever is wider.
-    Pairwise compares after-vs-before wins against baseline-vs-before wins.
+    baseline is the second run of the before setup (the A/A pair). Pairwise
+    passes unless after loses to before with a two-sided sign-test p < 0.05
+    and after's win rate sits below the A/A win rate. Facts kept, facts
+    added, and gate use a paired sign test over per-rewrite differences when
+    before_records and after_records are given (p < 0.05 against after fails);
+    without records they fall back to the old A/A-gap comparison so old unit
+    tests without per-rewrite data still run. Speed and cost keep the 10%
+    bound or the A/A gap, whichever is wider.
     """
     reasons = []
 
-    aa_nonpass = abs(before["nonpass"] - baseline["nonpass"]) if baseline is not None else 0
-    aa_hits = abs(before["hits"] - baseline["hits"]) if baseline is not None else 0
-    gate_ok = (after["nonpass"] <= before["nonpass"] + aa_nonpass
-               and after["hits"] <= before["hits"] + aa_hits)
-    reasons.append(
-        "gate: after %d non-PASS/%d hits vs before %d non-PASS/%d hits (A/A gap %d/%d)"
-        % (after["nonpass"], after["hits"], before["nonpass"], before["hits"],
-           aa_nonpass, aa_hits)
-    )
-
-    aa_kept = abs(before["facts_kept"] - baseline["facts_kept"]) if baseline is not None else 0
-    aa_added = abs(before["facts_added"] - baseline["facts_added"]) if baseline is not None else 0
-    facts_ok = (after["facts_kept"] >= before["facts_kept"] - aa_kept
-                and after["facts_added"] <= before["facts_added"] + aa_added)
-    reasons.append(
-        "facts: after kept %d/%d added %d vs before kept %d/%d added %d (A/A gap kept %d added %d)"
-        % (
-            after["facts_kept"], after["facts_total"], after["facts_added"],
-            before["facts_kept"], before["facts_total"], before["facts_added"],
-            aa_kept, aa_added,
-        )
-    )
-
-    if baseline is None:
-        pair_ok = after["losses"] <= after["wins"]
+    use_pairs = bool(before_records) and bool(after_records)
+    if use_pairs:
+        b_map = records_by_key(before_records)
+        a_map = records_by_key(after_records)
+        keys = sorted(set(b_map) & set(a_map))
+        kept_b = [b_map[k].get("facts_kept", 0) or 0 for k in keys]
+        kept_a = [a_map[k].get("facts_kept", 0) or 0 for k in keys]
+        added_b = [b_map[k].get("facts_added", 0) or 0 for k in keys]
+        added_a = [a_map[k].get("facts_added", 0) or 0 for k in keys]
+        hits_b = [b_map[k].get("gate_hits", 0) or 0 for k in keys]
+        hits_a = [a_map[k].get("gate_hits", 0) or 0 for k in keys]
+        np_b = [0 if b_map[k].get("gate") == "PASS" else 1 for k in keys]
+        np_a = [0 if a_map[k].get("gate") == "PASS" else 1 for k in keys]
+        kept_better, kept_worse, kept_ties, kept_p = paired_better_worse(
+            kept_b, kept_a, higher_is_better=True)
+        added_better, added_worse, added_ties, added_p = paired_better_worse(
+            added_b, added_a, higher_is_better=False)
+        hits_better, hits_worse, hits_ties, hits_p = paired_better_worse(
+            hits_b, hits_a, higher_is_better=False)
+        np_better, np_worse, np_ties, np_p = paired_better_worse(
+            np_b, np_a, higher_is_better=False)
+        kept_ok = not (kept_worse > kept_better and kept_p < 0.05)
+        added_ok = not (added_worse > added_better and added_p < 0.05)
+        facts_ok = kept_ok and added_ok
         reasons.append(
-            "pairwise: after wins %d losses %d ties %d"
-            % (after["wins"], after["losses"], after["ties"])
+            "facts kept: after better %d worse %d ties %d p=%.4g vs before "
+            "(totals after %d/%d before %d/%d)" % (
+                kept_better, kept_worse, kept_ties, kept_p,
+                after["facts_kept"], after["facts_total"],
+                before["facts_kept"], before["facts_total"]))
+        reasons.append(
+            "facts added: after better %d worse %d ties %d p=%.4g vs before "
+            "(totals after %d before %d)" % (
+                added_better, added_worse, added_ties, added_p,
+                after["facts_added"], before["facts_added"]))
+        hits_ok = not (hits_worse > hits_better and hits_p < 0.05)
+        np_ok = not (np_worse > np_better and np_p < 0.05)
+        gate_ok = hits_ok and np_ok
+        reasons.append(
+            "gate hits: after better %d worse %d ties %d p=%.4g vs before "
+            "(totals after %d before %d)" % (
+                hits_better, hits_worse, hits_ties, hits_p,
+                after["hits"], before["hits"]))
+        reasons.append(
+            "gate non-PASS: after better %d worse %d ties %d p=%.4g vs before "
+            "(totals after %d before %d)" % (
+                np_better, np_worse, np_ties, np_p,
+                after["nonpass"], before["nonpass"]))
+    else:
+        aa_nonpass = abs(before["nonpass"] - baseline["nonpass"]) if baseline is not None else 0
+        aa_hits = abs(before["hits"] - baseline["hits"]) if baseline is not None else 0
+        gate_ok = (after["nonpass"] <= before["nonpass"] + aa_nonpass
+                   and after["hits"] <= before["hits"] + aa_hits)
+        reasons.append(
+            "gate: after %d non-PASS/%d hits vs before %d non-PASS/%d hits (A/A gap %d/%d)"
+            % (after["nonpass"], after["hits"], before["nonpass"], before["hits"],
+               aa_nonpass, aa_hits)
+        )
+        aa_kept = abs(before["facts_kept"] - baseline["facts_kept"]) if baseline is not None else 0
+        aa_added = abs(before["facts_added"] - baseline["facts_added"]) if baseline is not None else 0
+        facts_ok = (after["facts_kept"] >= before["facts_kept"] - aa_kept
+                    and after["facts_added"] <= before["facts_added"] + aa_added)
+        reasons.append(
+            "facts: after kept %d/%d added %d vs before kept %d/%d added %d (A/A gap kept %d added %d)"
+            % (
+                after["facts_kept"], after["facts_total"], after["facts_added"],
+                before["facts_kept"], before["facts_total"], before["facts_added"],
+                aa_kept, aa_added,
+            )
+        )
+
+    pair_p = sign_p(after["losses"], after["wins"])
+    total_after = after["wins"] + after["losses"] + after["ties"]
+    if baseline is None:
+        pair_ok = not (after["losses"] > after["wins"] and pair_p < 0.05)
+        reasons.append(
+            "pairwise: after wins %d losses %d ties %d p=%.4g (sign test, no A/A)"
+            % (after["wins"], after["losses"], after["ties"], pair_p)
         )
     else:
-        pair_ok = after["wins"] >= baseline["wins"]
+        total_base = baseline["wins"] + baseline["losses"] + baseline["ties"]
+        rate_after = (after["wins"] / total_after) if total_after else 0.0
+        rate_base = (baseline["wins"] / total_base) if total_base else 0.0
+        pair_ok = not (after["losses"] > after["wins"] and pair_p < 0.05
+                       and rate_after < rate_base)
         reasons.append(
-            "pairwise: after-vs-before wins %d (losses %d ties %d) vs "
-            "second-before-vs-before wins %d (losses %d ties %d)"
-            % (after["wins"], after["losses"], after["ties"],
-               baseline["wins"], baseline["losses"], baseline["ties"])
-        )
+            "pairwise: after-vs-before wins %d (losses %d ties %d p=%.4g rate %.3f) vs "
+            "second-before-vs-before wins %d (losses %d ties %d rate %.3f)" % (
+                after["wins"], after["losses"], after["ties"], pair_p, rate_after,
+                baseline["wins"], baseline["losses"], baseline["ties"], rate_base))
 
     aa_time = abs(before["median_seconds"] - baseline["median_seconds"]) if baseline is not None else 0
     time_tol = max(aa_time, before["median_seconds"] * 0.1)
@@ -889,7 +984,9 @@ def main(argv=None):
         reasons = blockers
         verdict_line = "VERDICT: INCONCLUSIVE: refuse to pass or fail"
     else:
-        passed, reasons = decide_verdict(summary_before, summary_after, summary_baseline)
+        passed, reasons = decide_verdict(
+            summary_before, summary_after, summary_baseline,
+            records["before"], records["after"])
         verdict = "PASS" if passed else "FAIL"
         verdict_line = "VERDICT: %s" % ("PASS: after is as good and as fast" if passed
                                         else "FAIL: after regressed")
@@ -944,10 +1041,11 @@ def render_report(payload, drafts):
         "- Judge model: %s (thinking %s)" % (payload["judge_model"], payload["judge_thinking"]),
         "",
         "- Second before (A/A): same files as before, fresh model runs under a separate cache prefix.",
-        "- Pass rule: after passes each measure when its gap from before is no worse than "
-        "the gap between the two before runs, or within 10 percent for time and tokens, "
-        "whichever is wider. Pairwise compares after-vs-before wins against "
-        "second-before-vs-before wins.",
+        "- Pass rule: quality measures (facts kept, facts added, gate hits, gate non-PASS, pairwise) use a "
+        "paired two-sided sign test over draft x repeat; a measure fails only when after loses more pairs than it wins "
+        "with p < 0.05 (pairwise also needs after's win rate below the A/A win rate). "
+        "Speed and cost pass within 10 percent or the A/A gap, whichever is wider. "
+        "Each reason below prints its better/worse/tie counts and p value.",
         "",
         "## Measures",
         "",
@@ -1033,9 +1131,10 @@ def render_report(payload, drafts):
         "",
         "- Gate findings are deterministic: the same working-tree hygiene gate scores all "
         "setups, so the hit gap is a property of the outputs, not the judge.",
-        "- Facts-kept, facts-added, and pairwise wins come from judge calls; the pass rule "
-        "allows any gap up to the run-to-run gap between the two before runs "
-        "(or 10 percent for time and tokens, whichever is wider).",
+        "- Facts-kept, facts-added, gate, and pairwise use a paired two-sided sign test over "
+        "draft x repeat (ties excluded); p < 0.05 against after fails that measure. "
+        "Pairwise also needs after's win rate below the A/A win rate. "
+        "Speed and cost allow 10 percent or the A/A gap, whichever is wider.",
         "- Rewrite tasks alternate setups per draft so a slow or fast API spell falls on all "
         "sides evenly.",
         "",

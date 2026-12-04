@@ -8,7 +8,7 @@ description: >
   terse compressed modes for anything another person will read later.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Plain voice

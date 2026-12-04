@@ -2,6 +2,23 @@
 
 This reference holds the AI writing patterns the plain-voice rewrite process checks for, adapted from the humanizer skill by Siqi Chen (MIT, Copyright (c) 2025 Siqi Chen, https://github.com/blader/humanizer) version 2.11.2, which in turn draws on Wikipedia: Signs of AI writing (https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), maintained by WikiProject AI Cleanup.
 
+## What to do
+
+When given text to humanize:
+
+1. **Find AI patterns.** Check the text against the patterns below.
+2. **Keep every claim.** You may shorten dull parts, expand useful parts, and merge or split paragraphs. Keep the information even when you change the structure.
+3. **Do not invent facts.** Do not add a fact, name, number, date, quote, or citation unless it comes from the source or the user. If a sentence needs a missing detail, ask for it or use a simpler sentence. You may add an opinion or reaction when the writer's voice calls for one, but you may not add a factual claim. Fiction is exempt because invented details are part of the task.
+4. **Match the voice.** Use the right tone for the text, such as formal, casual, or technical. Add personality only when the text and the writer call for it.
+
+## Add personality only when it fits
+
+Removing AI patterns is only half the job. The result should still sound like a person.
+
+Use personality in blog posts, essays, opinions, and personal writing when it fits the writer. Keep reference, technical, legal, and factual text neutral. Do not add opinions or first-person language where they do not belong.
+
+When personality fits, keep the writer's opinions, uncertainty, mixed feelings, humor, asides, and uneven rhythm. Never invent facts to make the text feel personal.
+
 ## Match the writer's voice
 
 If the user provides a writing sample (their own previous writing), analyze it before rewriting:

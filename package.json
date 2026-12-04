@@ -1,6 +1,6 @@
 {
   "name": "pi-plain-voice",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "Plain artifact voice for Pi: AI-writing-pattern rewrite rules plus a fast stdlib hygiene gate, enforced in chat and checked on demand.",
   "license": "MIT",
