@@ -60,10 +60,16 @@ deliberately AI-sounding drafts (3 commit messages, 3 PR descriptions,
 3 docs sections, 3 chat replies), each with a `.facts.json` file
 listing every fact the rewrite must keep. `eval/run.py` (standard
 library only) rewrites each draft 3 times per setup, headless with
-pi, then measures hygiene gate findings, facts kept (judge model),
+pi, running the before setup twice (an A/A pair) so the pass rule
+can tell a real regression from run-to-run noise, then measures
+hygiene gate findings, facts kept (judge model),
 blind pairwise preference (judge model), and seconds plus total tokens
 per rewrite (input + cacheRead + cacheWrite + output, summed over all
-turns). Each rewrite must open its setup's own skill files with the
+turns). After passes each measure when its gap from before is no worse
+than the gap between the two before runs, or within 10 percent for
+time and tokens, whichever is wider; pairwise compares after-vs-before
+wins against second-before-vs-before wins, and the Measures table
+reports the A/A gaps. Each rewrite must open its setup's own skill files with the
 read tool (the before setup: SKILL.md plus the humanizer SKILL.md it
 points at; the after setup: SKILL.md plus references/ai-patterns.md);
 the report counts those reads per setup, and a setup that never reads its

@@ -248,6 +248,18 @@ class TestBlockers(unittest.TestCase):
         self.assertTrue(verdict_blockers(b, self.clean(), True, False))
         self.assertEqual(verdict_blockers(b, self.clean(), False, False), [])
 
+    def test_second_before_errors_block(self):
+        bad = self.clean()
+        bad["rewrite_errors"] = 1
+        self.assertTrue(verdict_blockers(
+            self.clean(), self.clean(), False, False, True, True,
+            bad, False, True))
+
+    def test_clean_baseline_has_no_blockers(self):
+        self.assertEqual(verdict_blockers(
+            self.clean(), self.clean(), False, False, True, True,
+            self.clean(), False, True), [])
+
     def test_pattern_check_skipped_when_setup_has_no_file(self):
         b = self.clean()
         b["pattern_reads"] = 0
@@ -353,6 +365,20 @@ class TestReport(unittest.TestCase):
         self.assertNotIn("   ", report)
         self.assertIn("Rewrite errors", report)
         self.assertIn("Skill reads", report)
+
+    def test_report_shows_second_before_and_aa_gap(self):
+        payload = self.payload()
+        baseline = dict(payload["summary"]["before"])
+        baseline["wins"] = 16
+        baseline["losses"] = 18
+        baseline["ties"] = 0
+        payload["summary"]["baseline"] = baseline
+        payload["records"]["baseline"] = []
+        report = render_report(payload, [{"id": "d", "facts": ["f"]}])
+        self.assertIn("Second before", report)
+        self.assertIn("A/A gap", report)
+        self.assertIn("second before vs before", report)
+        self.assertNotIn("   ", report)
 
 
 if __name__ == "__main__":
