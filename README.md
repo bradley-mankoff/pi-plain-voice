@@ -28,7 +28,7 @@ slower to write and faster to reuse six months out.
 Local path, for development:
 
 ```sh
-pi install /Users/bradley_mankoff/Developer/personal_code/pi-plain-voice
+pi install /Users/bradley_mankoff/Developer/projects/pi-plain-voice
 ```
 
 Git, once published:
