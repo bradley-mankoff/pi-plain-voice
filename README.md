@@ -69,7 +69,8 @@ turns). After passes each measure when its gap from before is no worse
 than the gap between the two before runs, or within 10 percent for
 time and tokens, whichever is wider; pairwise compares after-vs-before
 wins against second-before-vs-before wins, and the Measures table
-reports the A/A gaps. Each rewrite must open its setup's own skill files with the
+reports the A/A gaps. Each rewrite must open its setup's own skill
+files with the
 read tool (the before setup: SKILL.md plus the humanizer SKILL.md it
 points at; the after setup: SKILL.md plus references/ai-patterns.md);
 the report counts those reads per setup, and a setup that never reads its

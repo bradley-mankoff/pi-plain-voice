@@ -80,8 +80,8 @@ def decide_verdict(before, after, baseline=None):
     """
     reasons = []
 
-    aa_nonpass = abs(before["nonpass"] - baseline["nonpass"]) if baseline else 0
-    aa_hits = abs(before["hits"] - baseline["hits"]) if baseline else 0
+    aa_nonpass = abs(before["nonpass"] - baseline["nonpass"]) if baseline is not None else 0
+    aa_hits = abs(before["hits"] - baseline["hits"]) if baseline is not None else 0
     gate_ok = (after["nonpass"] <= before["nonpass"] + aa_nonpass
                and after["hits"] <= before["hits"] + aa_hits)
     reasons.append(
@@ -90,8 +90,8 @@ def decide_verdict(before, after, baseline=None):
            aa_nonpass, aa_hits)
     )
 
-    aa_kept = abs(before["facts_kept"] - baseline["facts_kept"]) if baseline else 0
-    aa_added = abs(before["facts_added"] - baseline["facts_added"]) if baseline else 0
+    aa_kept = abs(before["facts_kept"] - baseline["facts_kept"]) if baseline is not None else 0
+    aa_added = abs(before["facts_added"] - baseline["facts_added"]) if baseline is not None else 0
     facts_ok = (after["facts_kept"] >= before["facts_kept"] - aa_kept
                 and after["facts_added"] <= before["facts_added"] + aa_added)
     reasons.append(
@@ -118,7 +118,7 @@ def decide_verdict(before, after, baseline=None):
                baseline["wins"], baseline["losses"], baseline["ties"])
         )
 
-    aa_time = abs(before["median_seconds"] - baseline["median_seconds"]) if baseline else 0
+    aa_time = abs(before["median_seconds"] - baseline["median_seconds"]) if baseline is not None else 0
     time_tol = max(aa_time, before["median_seconds"] * 0.1)
     time_ok = after["median_seconds"] <= before["median_seconds"] + time_tol
     reasons.append(
@@ -127,7 +127,7 @@ def decide_verdict(before, after, baseline=None):
            before["median_seconds"] + time_tol)
     )
 
-    aa_tokens = abs(before["mean_tokens"] - baseline["mean_tokens"]) if baseline else 0
+    aa_tokens = abs(before["mean_tokens"] - baseline["mean_tokens"]) if baseline is not None else 0
     tokens_tol = max(aa_tokens, before["mean_tokens"] * 0.1)
     tokens_ok = after["mean_tokens"] <= before["mean_tokens"] + tokens_tol
     reasons.append(
@@ -141,17 +141,15 @@ def decide_verdict(before, after, baseline=None):
 
 def verdict_blockers(summary_before, summary_after, before_needs_humanizer,
                        after_needs_humanizer, before_needs_patterns=True,
-                       after_needs_patterns=True, summary_baseline=None,
-                       baseline_needs_humanizer=False,
-                       baseline_needs_patterns=True):
+                       after_needs_patterns=True, summary_baseline=None):
     """Reasons the verdict must refuse to pass or fail. Empty means proceed.
 
     before/after_needs_patterns is False for setups whose skill tree has no
     references/ai-patterns.md (the 5c89b3a baseline): such a setup cannot
     read a file it does not have, so the pattern check does not apply.
-    summary_baseline is the second run of the before setup; when given it
-    is checked like before (same humanizer and pattern needs as before
-    unless overridden)."""
+    summary_baseline is the second run of the before setup; it holds the
+    same files as before, so it is checked with before's humanizer and
+    pattern needs."""
     blockers = []
     setups = [
         ("before", summary_before, before_needs_humanizer, before_needs_patterns),
@@ -159,7 +157,7 @@ def verdict_blockers(summary_before, summary_after, before_needs_humanizer,
     ]
     if summary_baseline is not None:
         setups.append(("second-before", summary_baseline,
-                       baseline_needs_humanizer, baseline_needs_patterns))
+                       before_needs_humanizer, before_needs_patterns))
     for name, summary, needs_humanizer, needs_patterns in setups:
         if summary.get("rewrite_errors"):
             blockers.append(
@@ -811,22 +809,20 @@ def main(argv=None):
     # Blind pairwise preference, one judge call per draft and repeat for
     # each comparison: after-vs-before (the real move) and
     # baseline-vs-before (the A/A pair, where baseline plays the challenger).
+    def load_prior_pairs(cache_file):
+        prior = {}
+        if args.resume and cache_file.exists():
+            try:
+                for p in json.loads(cache_file.read_text(encoding="utf-8")):
+                    prior[(p["draft"], p["repeat"])] = p
+            except (OSError, json.JSONDecodeError, KeyError):
+                prior = {}
+        return prior
+
     pairs_cache = cache_dir / "pairs.json"
     pairs_baseline_cache = cache_dir / "pairs-baseline.json"
-    prior_pairs = {}
-    prior_baseline_pairs = {}
-    if args.resume and pairs_cache.exists():
-        try:
-            for p in json.loads(pairs_cache.read_text(encoding="utf-8")):
-                prior_pairs[(p["draft"], p["repeat"])] = p
-        except (OSError, json.JSONDecodeError, KeyError):
-            prior_pairs = {}
-    if args.resume and pairs_baseline_cache.exists():
-        try:
-            for p in json.loads(pairs_baseline_cache.read_text(encoding="utf-8")):
-                prior_baseline_pairs[(p["draft"], p["repeat"])] = p
-        except (OSError, json.JSONDecodeError, KeyError):
-            prior_baseline_pairs = {}
+    prior_pairs = load_prior_pairs(pairs_cache)
+    prior_baseline_pairs = load_prior_pairs(pairs_baseline_cache)
 
     def judge_pair_one(draft, rep, challenger_name, prior_map):
         key = (draft["id"], rep)
@@ -845,59 +841,48 @@ def main(argv=None):
         return {"draft": draft["id"], "repeat": rep, "result": result, "error": err,
                 "before_text": b["text"], "after_text": c["text"]}
 
-    pairs = []
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = [pool.submit(judge_pair_one, d, rep, "after", prior_pairs)
-                for d in drafts for rep in range(args.repeats)]
-        for f in futs:
-            pairs.append(f.result())
-    pairs_cache.write_text(json.dumps(
-        sorted(pairs, key=lambda p: (p["draft"], p["repeat"])), indent=2), encoding="utf-8")
+    def judge_challenger(challenger_name, cache_file, prior_map):
+        judged = []
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futs = [pool.submit(judge_pair_one, d, rep, challenger_name, prior_map)
+                    for d in drafts for rep in range(args.repeats)]
+            for f in futs:
+                judged.append(f.result())
+        cache_file.write_text(json.dumps(
+            sorted(judged, key=lambda p: (p["draft"], p["repeat"])), indent=2),
+            encoding="utf-8")
+        return judged
 
-    pairs_baseline = []
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = [pool.submit(judge_pair_one, d, rep, "baseline", prior_baseline_pairs)
-                for d in drafts for rep in range(args.repeats)]
-        for f in futs:
-            pairs_baseline.append(f.result())
-    pairs_baseline_cache.write_text(json.dumps(
-        sorted(pairs_baseline, key=lambda p: (p["draft"], p["repeat"])), indent=2),
-        encoding="utf-8")
+    def tally_pairs(pair_list, challenger_summary):
+        for pair in pair_list:
+            if pair["result"] == "win":
+                challenger_summary["wins"] += 1
+            elif pair["result"] == "loss":
+                challenger_summary["losses"] += 1
+            elif pair["result"] == "tie":
+                challenger_summary["ties"] += 1
+            else:
+                challenger_summary["pair_errors"] += 1
+                summary_before["pair_errors"] += 1
+
+    pairs = judge_challenger("after", pairs_cache, prior_pairs)
+    pairs_baseline = judge_challenger("baseline", pairs_baseline_cache,
+                                     prior_baseline_pairs)
 
     summary_before = summarize(records["before"], facts_total)
     summary_baseline = summarize(records["baseline"], facts_total)
     summary_after = summarize(records["after"], facts_total)
-    for pair in pairs:
-        if pair["result"] == "win":
-            summary_after["wins"] += 1
-        elif pair["result"] == "loss":
-            summary_after["losses"] += 1
-        elif pair["result"] == "tie":
-            summary_after["ties"] += 1
-        else:
-            summary_after["pair_errors"] += 1
-            summary_before["pair_errors"] += 1
-    for pair in pairs_baseline:
-        if pair["result"] == "win":
-            summary_baseline["wins"] += 1
-        elif pair["result"] == "loss":
-            summary_baseline["losses"] += 1
-        elif pair["result"] == "tie":
-            summary_baseline["ties"] += 1
-        else:
-            summary_baseline["pair_errors"] += 1
-            summary_before["pair_errors"] += 1
+    tally_pairs(pairs, summary_after)
+    tally_pairs(pairs_baseline, summary_baseline)
 
     before_has_patterns = skill_has_patterns(before["skill"])
     after_has_patterns = skill_has_patterns(after["skill"])
-    baseline_has_patterns = skill_has_patterns(baseline["skill"])
-    baseline_needs_humanizer = args.humanizer_for in ("before", "both")
     blockers = verdict_blockers(
         summary_before, summary_after,
         args.humanizer_for in ("before", "both"),
         args.humanizer_for in ("after", "both"),
         before_has_patterns, after_has_patterns,
-        summary_baseline, baseline_needs_humanizer, baseline_has_patterns)
+        summary_baseline)
     if blockers:
         verdict = "INCONCLUSIVE"
         passed = False

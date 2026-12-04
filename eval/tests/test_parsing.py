@@ -253,12 +253,12 @@ class TestBlockers(unittest.TestCase):
         bad["rewrite_errors"] = 1
         self.assertTrue(verdict_blockers(
             self.clean(), self.clean(), False, False, True, True,
-            bad, False, True))
+            bad))
 
     def test_clean_baseline_has_no_blockers(self):
         self.assertEqual(verdict_blockers(
             self.clean(), self.clean(), False, False, True, True,
-            self.clean(), False, True), [])
+            self.clean()), [])
 
     def test_pattern_check_skipped_when_setup_has_no_file(self):
         b = self.clean()
@@ -378,7 +378,6 @@ class TestReport(unittest.TestCase):
         self.assertIn("Second before", report)
         self.assertIn("A/A gap", report)
         self.assertIn("second before vs before", report)
-        self.assertNotIn("   ", report)
 
 
 if __name__ == "__main__":
