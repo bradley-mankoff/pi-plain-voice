@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Before/after eval: does plain-voice rewrite as well and as fast without the humanizer skill?
 
-Compares two setups on the same 12 AI-sounding drafts (eval/drafts/):
+Compares two setups on the same 12 AI-sounding drafts (eval/drafts/),
+running the before setup twice to tell real regressions from run-to-run noise:
 
 - "before": pi-plain-voice at --before-ref (default 5c89b3a, the commit
   before the humanizer patterns moved in) plus the humanizer skill at a
   pinned commit, both materialized from git history into a temp folder.
+- "second before": the same files as before, fresh model runs under a
+  separate cache prefix (the A/A pair).
 - "after": pi-plain-voice at --after-ref (default WORKTREE, the current
   working tree) with no humanizer skill.
 
 Each setup rewrites each draft --repeats times headless with pi, then four
 measures are taken per rewrite: hygiene gate findings, facts kept (judge
 model), blind pairwise preference (judge model), and speed/cost from pi's
-JSON output. A verdict line prints PASS/FAIL/INCONCLUSIVE and the exit code
-matches (0 on PASS, 1 otherwise).
+JSON output. After passes each measure when its gap from before is no worse
+than the gap between the two before runs, or within 10 percent for time and
+tokens, whichever is wider; pairwise compares after-vs-before wins against
+second-before-vs-before wins. A verdict line prints PASS/FAIL/INCONCLUSIVE
+and the exit code matches (0 on PASS, 1 otherwise).
 
 Standard library only. Model calls cost usage; keep --jobs up and --resume
 on so a 20-minute idle timeout never loses a finished rewrite. Rewrite
@@ -58,47 +64,76 @@ def median(values):
     return statistics.median(values) if values else 0.0
 
 
-def decide_verdict(before, after):
-    """Apply the Bead's pass rule. Returns (passed: bool, reasons: [str]).
+def decide_verdict(before, after, baseline=None):
+    """Apply the noise-aware pass rule. Returns (passed: bool, reasons: [str]).
 
     Blockers such as judge errors or unread skills are handled separately
     by verdict_blockers; this function only applies the five comparisons.
+
+    baseline is the second run of the before setup (the A/A pair). When it
+    is None the A/A gaps are zero, which reproduces the old rule: after
+    must be no worse than before, with a 10% absolute bound for time and
+    tokens. When baseline is given, after passes each measure when its gap
+    from before is no worse than the gap between the two before runs, or
+    within the absolute bound (10% for time and tokens), whichever is wider.
+    Pairwise compares after-vs-before wins against baseline-vs-before wins.
     """
     reasons = []
 
-    gate_ok = after["nonpass"] <= before["nonpass"] and after["hits"] <= before["hits"]
+    aa_nonpass = abs(before["nonpass"] - baseline["nonpass"]) if baseline is not None else 0
+    aa_hits = abs(before["hits"] - baseline["hits"]) if baseline is not None else 0
+    gate_ok = (after["nonpass"] <= before["nonpass"] + aa_nonpass
+               and after["hits"] <= before["hits"] + aa_hits)
     reasons.append(
-        "gate: after %d non-PASS/%d hits vs before %d non-PASS/%d hits"
-        % (after["nonpass"], after["hits"], before["nonpass"], before["hits"])
+        "gate: after %d non-PASS/%d hits vs before %d non-PASS/%d hits (A/A gap %d/%d)"
+        % (after["nonpass"], after["hits"], before["nonpass"], before["hits"],
+           aa_nonpass, aa_hits)
     )
 
-    before_rate = before["facts_kept"] / before["facts_total"] if before["facts_total"] else 1.0
-    after_rate = after["facts_kept"] / after["facts_total"] if after["facts_total"] else 1.0
-    facts_ok = after_rate >= before_rate and after["facts_added"] <= before["facts_added"]
+    aa_kept = abs(before["facts_kept"] - baseline["facts_kept"]) if baseline is not None else 0
+    aa_added = abs(before["facts_added"] - baseline["facts_added"]) if baseline is not None else 0
+    facts_ok = (after["facts_kept"] >= before["facts_kept"] - aa_kept
+                and after["facts_added"] <= before["facts_added"] + aa_added)
     reasons.append(
-        "facts: after kept %d/%d added %d vs before kept %d/%d added %d"
+        "facts: after kept %d/%d added %d vs before kept %d/%d added %d (A/A gap kept %d added %d)"
         % (
             after["facts_kept"], after["facts_total"], after["facts_added"],
             before["facts_kept"], before["facts_total"], before["facts_added"],
+            aa_kept, aa_added,
         )
     )
 
-    pair_ok = after["losses"] <= after["wins"]
+    if baseline is None:
+        pair_ok = after["losses"] <= after["wins"]
+        reasons.append(
+            "pairwise: after wins %d losses %d ties %d"
+            % (after["wins"], after["losses"], after["ties"])
+        )
+    else:
+        pair_ok = after["wins"] >= baseline["wins"]
+        reasons.append(
+            "pairwise: after-vs-before wins %d (losses %d ties %d) vs "
+            "second-before-vs-before wins %d (losses %d ties %d)"
+            % (after["wins"], after["losses"], after["ties"],
+               baseline["wins"], baseline["losses"], baseline["ties"])
+        )
+
+    aa_time = abs(before["median_seconds"] - baseline["median_seconds"]) if baseline is not None else 0
+    time_tol = max(aa_time, before["median_seconds"] * 0.1)
+    time_ok = after["median_seconds"] <= before["median_seconds"] + time_tol
     reasons.append(
-        "pairwise: after wins %d losses %d ties %d"
-        % (after["wins"], after["losses"], after["ties"])
+        "speed: after median %.1fs vs before median %.1fs (A/A gap %.1fs, limit %.1fs)"
+        % (after["median_seconds"], before["median_seconds"], aa_time,
+           before["median_seconds"] + time_tol)
     )
 
-    time_ok = after["median_seconds"] <= before["median_seconds"] * 1.1
+    aa_tokens = abs(before["mean_tokens"] - baseline["mean_tokens"]) if baseline is not None else 0
+    tokens_tol = max(aa_tokens, before["mean_tokens"] * 0.1)
+    tokens_ok = after["mean_tokens"] <= before["mean_tokens"] + tokens_tol
     reasons.append(
-        "speed: after median %.1fs vs before median %.1fs (limit %.1fs)"
-        % (after["median_seconds"], before["median_seconds"], before["median_seconds"] * 1.1)
-    )
-
-    tokens_ok = after["mean_tokens"] <= before["mean_tokens"] * 1.1
-    reasons.append(
-        "cost: after mean %.0f tokens vs before mean %.0f (limit %.0f)"
-        % (after["mean_tokens"], before["mean_tokens"], before["mean_tokens"] * 1.1)
+        "cost: after mean %.0f tokens vs before mean %.0f (A/A gap %.0f, limit %.0f)"
+        % (after["mean_tokens"], before["mean_tokens"], aa_tokens,
+           before["mean_tokens"] + tokens_tol)
     )
 
     return gate_ok and facts_ok and pair_ok and time_ok and tokens_ok, reasons
@@ -106,17 +141,24 @@ def decide_verdict(before, after):
 
 def verdict_blockers(summary_before, summary_after, before_needs_humanizer,
                        after_needs_humanizer, before_needs_patterns=True,
-                       after_needs_patterns=True):
+                       after_needs_patterns=True, summary_baseline=None):
     """Reasons the verdict must refuse to pass or fail. Empty means proceed.
 
     before/after_needs_patterns is False for setups whose skill tree has no
     references/ai-patterns.md (the 5c89b3a baseline): such a setup cannot
-    read a file it does not have, so the pattern check does not apply."""
+    read a file it does not have, so the pattern check does not apply.
+    summary_baseline is the second run of the before setup; it holds the
+    same files as before, so it is checked with before's humanizer and
+    pattern needs."""
     blockers = []
-    for name, summary, needs_humanizer, needs_patterns in (
+    setups = [
         ("before", summary_before, before_needs_humanizer, before_needs_patterns),
         ("after", summary_after, after_needs_humanizer, after_needs_patterns),
-    ):
+    ]
+    if summary_baseline is not None:
+        setups.append(("second-before", summary_baseline,
+                       before_needs_humanizer, before_needs_patterns))
+    for name, summary, needs_humanizer, needs_patterns in setups:
         if summary.get("rewrite_errors"):
             blockers.append(
                 "%s has %d rewrite errors; rerun with --resume" % (name, summary["rewrite_errors"]))
@@ -615,7 +657,7 @@ def parse_args(argv=None):
     p.add_argument("--judge-model", default=JUDGE_MODEL_DEFAULT)
     p.add_argument("--judge-thinking", default=THINKING_DEFAULT)
     p.add_argument("--repeats", type=int, default=3)
-    p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--jobs", type=int, default=6)
     p.add_argument("--resume", action="store_true",
                    help="reuse cached rewrites and judges already on disk")
     p.add_argument("--drafts-dir", default=str(DRAFTS_DIR))
@@ -669,8 +711,12 @@ def main(argv=None):
         if "skill" in setup and setup["skill"] not in skills:
             skills.insert(0, setup["skill"])
         setup["skills"] = skills
+    # Second run of the before setup (the A/A pair): identical files, fresh
+    # model runs under a separate cache prefix so run-to-run noise is visible.
+    baseline = {"extension": before.get("extension"), "skill": before.get("skill"),
+                "skills": list(before.get("skills", []))}
 
-    setups = {"before": before, "after": after}
+    setups = {"before": before, "baseline": baseline, "after": after}
     fingerprints = {n: fingerprint_setup(s) for n, s in setups.items()}
 
     def cache_path(name, draft_id, rep):
@@ -691,7 +737,7 @@ def main(argv=None):
         futs = {}
         for draft in drafts:
             for rep in range(args.repeats):
-                for name in ("before", "after"):
+                for name in ("before", "baseline", "after"):
                     path = cache_path(name, draft["id"], rep)
                     if not need_rewrite(path, name):
                         continue
@@ -716,7 +762,7 @@ def main(argv=None):
                     indent=2), encoding="utf-8")
 
     records = {}
-    for name in ("before", "after"):
+    for name in ("before", "baseline", "after"):
         records[name] = []
         for draft in drafts:
             for rep in range(args.repeats):
@@ -752,62 +798,82 @@ def main(argv=None):
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futs = [pool.submit(judge_facts_one, n, r)
-                for n in ("before", "after") for r in records[n]]
+                for n in ("before", "baseline", "after") for r in records[n]]
         for f in futs:
             f.result()
-    for name in ("before", "after"):
+    for name in ("before", "baseline", "after"):
         for r in records[name]:
             cache_path(name, r["draft"], r["repeat"]).write_text(
                 json.dumps(r, indent=2), encoding="utf-8")
 
-    # Blind pairwise preference, one judge call per draft and repeat.
-    pairs_cache = cache_dir / "pairs.json"
-    prior_pairs = {}
-    if args.resume and pairs_cache.exists():
-        try:
-            for p in json.loads(pairs_cache.read_text(encoding="utf-8")):
-                prior_pairs[(p["draft"], p["repeat"])] = p
-        except (OSError, json.JSONDecodeError, KeyError):
-            prior_pairs = {}
+    # Blind pairwise preference, one judge call per draft and repeat for
+    # each comparison: after-vs-before (the real move) and
+    # baseline-vs-before (the A/A pair, where baseline plays the challenger).
+    def load_prior_pairs(cache_file):
+        prior = {}
+        if args.resume and cache_file.exists():
+            try:
+                for p in json.loads(cache_file.read_text(encoding="utf-8")):
+                    prior[(p["draft"], p["repeat"])] = p
+            except (OSError, json.JSONDecodeError, KeyError):
+                prior = {}
+        return prior
 
-    def judge_pair_one(draft, rep):
+    pairs_cache = cache_dir / "pairs.json"
+    pairs_baseline_cache = cache_dir / "pairs-baseline.json"
+    prior_pairs = load_prior_pairs(pairs_cache)
+    prior_baseline_pairs = load_prior_pairs(pairs_baseline_cache)
+
+    def judge_pair_one(draft, rep, challenger_name, prior_map):
         key = (draft["id"], rep)
         b = next(r for r in records["before"] if r["draft"] == draft["id"] and r["repeat"] == rep)
-        a = next(r for r in records["after"] if r["draft"] == draft["id"] and r["repeat"] == rep)
-        if b.get("error") or a.get("error"):
+        c = next(r for r in records[challenger_name] if r["draft"] == draft["id"] and r["repeat"] == rep)
+        if b.get("error") or c.get("error"):
             return {"draft": draft["id"], "repeat": rep, "result": "error",
                     "error": "rewrite failed, not judged"}
-        if args.resume and key in prior_pairs:
-            prior = prior_pairs[key]
-            if prior.get("before_text") == b["text"] and prior.get("after_text") == a["text"]:
+        if args.resume and key in prior_map:
+            prior = prior_map[key]
+            if prior.get("before_text") == b["text"] and prior.get("after_text") == c["text"]:
                 return prior
         seed = pair_seed(draft["id"], rep, args.seed)
-        result, err = judge_pair(b["text"], a["text"],
+        result, err = judge_pair(b["text"], c["text"],
                                  args.judge_model, args.judge_thinking, seed)
         return {"draft": draft["id"], "repeat": rep, "result": result, "error": err,
-                "before_text": b["text"], "after_text": a["text"]}
+                "before_text": b["text"], "after_text": c["text"]}
 
-    pairs = []
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = [pool.submit(judge_pair_one, d, rep)
-                for d in drafts for rep in range(args.repeats)]
-        for f in futs:
-            pairs.append(f.result())
-    pairs_cache.write_text(json.dumps(
-        sorted(pairs, key=lambda p: (p["draft"], p["repeat"])), indent=2), encoding="utf-8")
+    def judge_challenger(challenger_name, cache_file, prior_map):
+        judged = []
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futs = [pool.submit(judge_pair_one, d, rep, challenger_name, prior_map)
+                    for d in drafts for rep in range(args.repeats)]
+            for f in futs:
+                judged.append(f.result())
+        cache_file.write_text(json.dumps(
+            sorted(judged, key=lambda p: (p["draft"], p["repeat"])), indent=2),
+            encoding="utf-8")
+        return judged
+
+    def tally_pairs(pair_list, challenger_summary):
+        for pair in pair_list:
+            if pair["result"] == "win":
+                challenger_summary["wins"] += 1
+            elif pair["result"] == "loss":
+                challenger_summary["losses"] += 1
+            elif pair["result"] == "tie":
+                challenger_summary["ties"] += 1
+            else:
+                challenger_summary["pair_errors"] += 1
+                summary_before["pair_errors"] += 1
+
+    pairs = judge_challenger("after", pairs_cache, prior_pairs)
+    pairs_baseline = judge_challenger("baseline", pairs_baseline_cache,
+                                     prior_baseline_pairs)
 
     summary_before = summarize(records["before"], facts_total)
+    summary_baseline = summarize(records["baseline"], facts_total)
     summary_after = summarize(records["after"], facts_total)
-    for pair in pairs:
-        if pair["result"] == "win":
-            summary_after["wins"] += 1
-        elif pair["result"] == "loss":
-            summary_after["losses"] += 1
-        elif pair["result"] == "tie":
-            summary_after["ties"] += 1
-        else:
-            summary_after["pair_errors"] += 1
-            summary_before["pair_errors"] += 1
+    tally_pairs(pairs, summary_after)
+    tally_pairs(pairs_baseline, summary_baseline)
 
     before_has_patterns = skill_has_patterns(before["skill"])
     after_has_patterns = skill_has_patterns(after["skill"])
@@ -815,14 +881,15 @@ def main(argv=None):
         summary_before, summary_after,
         args.humanizer_for in ("before", "both"),
         args.humanizer_for in ("after", "both"),
-        before_has_patterns, after_has_patterns)
+        before_has_patterns, after_has_patterns,
+        summary_baseline)
     if blockers:
         verdict = "INCONCLUSIVE"
         passed = False
         reasons = blockers
         verdict_line = "VERDICT: INCONCLUSIVE: refuse to pass or fail"
     else:
-        passed, reasons = decide_verdict(summary_before, summary_after)
+        passed, reasons = decide_verdict(summary_before, summary_after, summary_baseline)
         verdict = "PASS" if passed else "FAIL"
         verdict_line = "VERDICT: %s" % ("PASS: after is as good and as fast" if passed
                                         else "FAIL: after regressed")
@@ -835,10 +902,15 @@ def main(argv=None):
         "model": args.model, "thinking": args.thinking,
         "judge_model": args.judge_model, "judge_thinking": args.judge_thinking,
         "repeats": args.repeats, "seed": args.seed,
-        "summary": {"before": summary_before, "after": summary_after},
+        "summary": {"before": summary_before, "baseline": summary_baseline,
+                      "after": summary_after},
         "reasons": reasons, "verdict": verdict,
         "pairs": sorted(
             [{k: p[k] for k in ("draft", "repeat", "result", "error") if k in p} for p in pairs],
+            key=lambda p: (p["draft"], p["repeat"])),
+        "pairs_baseline": sorted(
+            [{k: p[k] for k in ("draft", "repeat", "result", "error") if k in p}
+             for p in pairs_baseline],
             key=lambda p: (p["draft"], p["repeat"])),
         "records": records,
     }
@@ -854,7 +926,9 @@ def main(argv=None):
 
 
 def render_report(payload, drafts):
-    b, a = payload["summary"]["before"], payload["summary"]["after"]
+    b = payload["summary"]["before"]
+    a = payload["summary"]["after"]
+    c = payload["summary"].get("baseline", dict(b))
     lines = [
         "# Before/after eval: %s vs %s" % (payload["before_ref"], payload["after_ref"]),
         "",
@@ -869,20 +943,42 @@ def render_report(payload, drafts):
             payload["model"], payload["thinking"], payload["repeats"]),
         "- Judge model: %s (thinking %s)" % (payload["judge_model"], payload["judge_thinking"]),
         "",
+        "- Second before (A/A): same files as before, fresh model runs under a separate cache prefix.",
+        "- Pass rule: after passes each measure when its gap from before is no worse than "
+        "the gap between the two before runs, or within 10 percent for time and tokens, "
+        "whichever is wider. Pairwise compares after-vs-before wins against "
+        "second-before-vs-before wins.",
+        "",
         "## Measures",
         "",
-        "| Measure | Before | After |",
-        "| --- | --- | --- |",
-        "| Gate non-PASS rewrites | %d | %d |" % (b["nonpass"], a["nonpass"]),
-        "| Gate hits | %d | %d |" % (b["hits"], a["hits"]),
-        "| Facts kept | %d/%d | %d/%d |" % (b["facts_kept"], b["facts_total"], a["facts_kept"], a["facts_total"]),
-        "| Unsupported facts added | %d | %d |" % (b["facts_added"], a["facts_added"]),
-        "| Pairwise wins/losses/ties (after) | | %d/%d/%d |" % (a["wins"], a["losses"], a["ties"]),
-        "| Median seconds per rewrite | %.1f | %.1f |" % (b["median_seconds"], a["median_seconds"]),
-        "| Mean total tokens per rewrite | %.0f | %.0f |" % (b["mean_tokens"], a["mean_tokens"]),
-        "| Rewrite errors | %d | %d |" % (b["rewrite_errors"], a["rewrite_errors"]),
-        "| Facts-judge errors | %d | %d |" % (b["facts_errors"], a["facts_errors"]),
-        "| Pairwise-judge errors | %d | %d |" % (b["pair_errors"], a["pair_errors"]),
+        "| Measure | Before | Second before | After | A/A gap |",
+        "| --- | --- | --- | --- | --- |",
+        "| Gate non-PASS rewrites | %d | %d | %d | %d |" % (
+            b["nonpass"], c["nonpass"], a["nonpass"], abs(b["nonpass"] - c["nonpass"])),
+        "| Gate hits | %d | %d | %d | %d |" % (
+            b["hits"], c["hits"], a["hits"], abs(b["hits"] - c["hits"])),
+        "| Facts kept | %d/%d | %d/%d | %d/%d | %d |" % (
+            b["facts_kept"], b["facts_total"], c["facts_kept"], c["facts_total"],
+            a["facts_kept"], a["facts_total"], abs(b["facts_kept"] - c["facts_kept"])),
+        "| Unsupported facts added | %d | %d | %d | %d |" % (
+            b["facts_added"], c["facts_added"], a["facts_added"],
+            abs(b["facts_added"] - c["facts_added"])),
+        "| Pairwise wins/losses/ties (after vs before) | | | %d/%d/%d | |" % (
+            a["wins"], a["losses"], a["ties"]),
+        "| Pairwise wins/losses/ties (second before vs before) | | %d/%d/%d | | |" % (
+            c["wins"], c["losses"], c["ties"]),
+        "| Median seconds per rewrite | %.1f | %.1f | %.1f | %.1f |" % (
+            b["median_seconds"], c["median_seconds"], a["median_seconds"],
+            abs(b["median_seconds"] - c["median_seconds"])),
+        "| Mean total tokens per rewrite | %.0f | %.0f | %.0f | %.0f |" % (
+            b["mean_tokens"], c["mean_tokens"], a["mean_tokens"],
+            abs(b["mean_tokens"] - c["mean_tokens"])),
+        "| Rewrite errors | %d | %d | %d | |" % (
+            b["rewrite_errors"], c["rewrite_errors"], a["rewrite_errors"]),
+        "| Facts-judge errors | %d | %d | %d | |" % (
+            b["facts_errors"], c["facts_errors"], a["facts_errors"]),
+        "| Pairwise-judge errors (after / second before) | %d | %d | %d | |" % (
+            b["pair_errors"], c["pair_errors"], a["pair_errors"]),
         "",
         "## Skill reads",
         "",
@@ -894,6 +990,9 @@ def render_report(payload, drafts):
         "| before | %d/%d | %d/%d | %d/%d | %d |" % (
             b["skill_reads"], b["rewrites"], b["pattern_reads"], b["rewrites"],
             b["humanizer_reads"], b["rewrites"], b["tool_calls"]),
+        "| second before | %d/%d | %d/%d | %d/%d | %d |" % (
+            c["skill_reads"], c["rewrites"], c["pattern_reads"], c["rewrites"],
+            c["humanizer_reads"], c["rewrites"], c["tool_calls"]),
         "| after | %d/%d | %d/%d | %d/%d | %d |" % (
             a["skill_reads"], a["rewrites"], a["pattern_reads"], a["rewrites"],
             a["humanizer_reads"], a["rewrites"], a["tool_calls"]),
@@ -906,11 +1005,15 @@ def render_report(payload, drafts):
               "| Draft | Setup | Gate non-PASS | Gate hits | Facts kept | Added | Median s | Mean tokens |",
               "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     by_id = {}
-    for name in ("before", "after"):
+    for name in ("before", "baseline", "after"):
+        if name not in payload["records"]:
+            continue
         for r in payload["records"][name]:
             by_id.setdefault(r["draft"], {}).setdefault(name, []).append(r)
     for draft in drafts:
-        for name in ("before", "after"):
+        for name in ("before", "baseline", "after"):
+            if name not in payload["records"]:
+                continue
             rows = by_id.get(draft["id"], {}).get(name, [])
             if not rows:
                 lines.append("| %s | %s | 0 | 0 | 0/%d | 0 | 0.0 | 0 |" % (
@@ -928,11 +1031,12 @@ def render_report(payload, drafts):
     lines += [
         "## Notes",
         "",
-        "- Gate findings are deterministic: the same working-tree hygiene gate scores both "
+        "- Gate findings are deterministic: the same working-tree hygiene gate scores all "
         "setups, so the hit gap is a property of the outputs, not the judge.",
-        "- Facts-kept, facts-added, and pairwise wins come from one judge call per item; "
-        "small gaps sit inside single-judge noise, but the pass rule counts any excess as a fail.",
-        "- Rewrite tasks alternate setups per draft so a slow or fast API spell falls on both "
+        "- Facts-kept, facts-added, and pairwise wins come from judge calls; the pass rule "
+        "allows any gap up to the run-to-run gap between the two before runs "
+        "(or 10 percent for time and tokens, whichever is wider).",
+        "- Rewrite tasks alternate setups per draft so a slow or fast API spell falls on all "
         "sides evenly.",
         "",
     ]
