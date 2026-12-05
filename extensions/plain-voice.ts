@@ -23,6 +23,7 @@ const VOICE = [
 	"Give comments as the reason behind the choice and the alternative passed over.",
 	"Conclusion first, then evidence. No ceremony, hedging, or summary restatement.",
 	"No em dashes or en dashes in the final text; use a period, comma, colon, or parentheses.",
+	"Name things fully: no coined labels (the gap, the issue, the fix); every comparison names both sides; define a project term before first use.",
 	"Deeper checks: skill plain-voice (AI writing patterns in skills/plain-voice/references/ai-patterns.md). Fast check: skills/plain-voice/scripts/hygiene_gate.py.",
 ].join("\n");
 
