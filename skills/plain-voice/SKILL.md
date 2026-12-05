@@ -49,11 +49,11 @@ period, comma, colon, or parentheses instead.
 Chat and documents follow the same rule about names. Project wording comes in two kinds.
 
 1. Durable, specific names that earn a place in a glossary, such as "the
-five-round test" or "abnormal sales". Use a durable name after defining
-that durable name in the glossary or in the message before first use.
-2. Wording of the second kind described above means vague labels coined on
-the spot. Wording of the second kind described above is forbidden. Write
-out the full thing the vague label stands for instead, every time.
+five-round test" or "abnormal sales". Define each one, in the glossary or
+in the message, before its first use.
+2. Throwaway, vague labels coined on the spot, such as "the gap", "the
+difference", "lower", "the issue", "the fix". These are forbidden. Write
+out the full thing the label stands for instead, every time.
 
 The rule applies to itself: a nickname for wording of the second kind
 described above is itself wording of the second kind described above, so use
