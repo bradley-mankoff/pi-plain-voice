@@ -8,7 +8,7 @@ description: >
   terse compressed modes for anything another person will read later.
 license: MIT
 metadata:
-  version: "0.2.3"
+  version: "0.2.4"
 ---
 
 # Plain voice
@@ -17,7 +17,7 @@ Write for a stranger opening this cold: full sentences, full words,
 concrete actors and actions. Keep each artifact self-contained, with
 context restated inside. State each claim beside its evidence, number,
 or file path. Match wording and detail to the reader's stated level.
-Give comments as the reason behind the choice and the alternative
+In code comments, give the reason behind the choice and the alternative
 passed over.
 
 Deeper checks live in references/ai-patterns.md beside this file. Fast checks run through
@@ -26,7 +26,7 @@ enforce it.
 
 ## Rewrite process
 
-1. Read the source and mark each AI pattern (patterns 1-37 in references/ai-patterns.md, and its false-positive list before flagging anything).
+1. Read the source and mark each AI pattern (patterns 1-38 in references/ai-patterns.md, and its false-positive list before flagging anything).
 2. Write a draft. Read it aloud. Check rhythm, details, simple verbs
    such as is and has, and the right level of formality.
 3. Ask two questions: what still sounds AI-generated, and did the
@@ -101,6 +101,19 @@ After:
 The After sentence states the outcome the reader of the notebook needs, and
 the planning detail about when Sale Condition is known stays out of the
 deliverable.
+
+## State the chosen thing only
+
+An artifact for an outside reader states the chosen result and names no rejected result and no project process word. The rejected result and the project process words stay in the project records that hold the decision, such as Beads and planning notes. The Limitations section of the same artifact is the one place that names what the analysis does not cover, and that section uses words the reader uses for the result.
+
+Before:
+> The Q-Q plot and the Jarque-Bera p-value are shown, not gated.
+
+After:
+> The notebook shows the Q-Q plot and the Jarque-Bera p-value.
+
+The instruction about the reason behind the choice and the alternative passed over applies in code comments only.
+No hygiene gate rule checks the chosen thing only rule because each project uses its own project process words and a broad denial pattern would flag correct sentences.
 
 ## Hygiene gate
 

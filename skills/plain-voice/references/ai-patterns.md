@@ -398,6 +398,17 @@ Durable project names stay: define each durable name in the glossary or the mess
 
 The first After sentence states the outcome the reader needs, and the planning detail about when Sale Condition is known stays out. The second After sentence sits in the cleaning section whose subject the parcel number step covers.
 
+### 38. Rejected alternative named in reader-facing prose, with project decision words
+
+**Signs to watch:** A sentence that names the rejected result beside the chosen result (shown, not gated); a sentence that keeps the project decision words in the deliverable.
+**Problem:** Reader-facing prose sometimes records what the analysis chose not to do, in the project process words. The rejected result and the project process words belong in the project records, not in the deliverable. The Limitations section alone names what the analysis does not cover, in the reader vocabulary.
+**Before:**
+> The Q-Q plot and the Jarque-Bera p-value are shown, not gated.
+**After:**
+> The notebook shows the Q-Q plot and the Jarque-Bera p-value.
+
+The After sentence states the chosen result the reader uses. The rejected result stays in the project records that hold the decision.
+
 ## Check for false positives
 
 ### What not to flag
