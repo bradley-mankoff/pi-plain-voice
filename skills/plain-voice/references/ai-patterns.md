@@ -374,6 +374,17 @@ Remove only the unsupported defense. If it contains a real claim, state that cla
 
 One rejected option may be valid. Several short, unrelated rejections are a stronger sign. Ask what new information each sentence adds. If it only records an earlier edit, rewrite the paragraph around its main point.
 
+### 36. Undefined labels and one-sided comparisons
+
+**Words to watch:** the gap, the difference, lower (alone), the issue, the fix
+**Problem:** Prose sometimes points a label at something the same message never named ("the gap" with no named error figures nearby), or states one side of a comparison without naming both things the comparison compares ("lower" with no named baseline).
+**Before:**
+> The error comes out lower, at 0.094. Foreclosures cause the gap.
+**After:**
+> The forward-in-time test error is 0.094, against the five-round test error of 0.106. Foreclosures cause the forward-in-time test error of 0.094 to sit below the five-round test error of 0.106.
+
+Durable project names stay: define each durable name in the glossary or the message before first use, then use that durable name.
+
 ## Check for false positives
 
 ### What not to flag

@@ -8,7 +8,7 @@ description: >
   terse compressed modes for anything another person will read later.
 license: MIT
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # Plain voice
@@ -26,7 +26,7 @@ enforce it.
 
 ## Rewrite process
 
-1. Read the source and mark each AI pattern (patterns 1-35 in references/ai-patterns.md, and its false-positive list before flagging anything).
+1. Read the source and mark each AI pattern (patterns 1-36 in references/ai-patterns.md, and its false-positive list before flagging anything).
 2. Write a draft. Read it aloud. Check rhythm, details, simple verbs
    such as is and has, and the right level of formality.
 3. Ask two questions: what still sounds AI-generated, and did the
@@ -43,6 +43,41 @@ Fragments only when clearer than a full sentence. No ceremony, no
 hedging, no summary paragraph restating what the reply already said.
 The final rewrite must not contain em dashes or en dashes; use a
 period, comma, colon, or parentheses instead.
+
+## Name things fully
+
+Chat and documents follow the same rule about names. Project wording comes in two kinds.
+
+1. Durable, specific names that earn a place in a glossary, such as "the
+five-round test" or "abnormal sales". Define each one, in the glossary or
+in the message, before its first use.
+2. Throwaway, vague labels coined on the spot, such as "the gap", "the
+difference", "lower", "the issue", "the fix". These are forbidden. Write
+out the full thing the label stands for instead, every time.
+
+The rule applies to itself: a nickname for wording of the second kind
+described above is itself wording of the second kind described above, so use
+"wording of the second kind described above" instead of coining a nickname
+for that wording.
+
+Two practical tests catch violations of this section. First, every comparison
+names both things the comparison compares ("the forward-in-time test error
+of 0.094 against the five-round test error of 0.106", never "lower" alone).
+Second, a pronoun or a label points only at something named earlier in the
+same message or document.
+
+Before:
+> The error comes out lower, at 0.094. My claim is that foreclosures cause
+> the gap.
+
+After:
+> The forward-in-time test error is 0.094, against the five-round test error
+> of 0.106. My claim is that foreclosures cause the forward-in-time test
+> error of 0.094 to sit below the five-round test error of 0.106.
+
+No hygiene gate rule checks this section: a regex for comparatives without
+"than" would flag correct sentences such as "lower bound", so false
+positives would cost more than the check earns.
 
 ## Hygiene gate
 
