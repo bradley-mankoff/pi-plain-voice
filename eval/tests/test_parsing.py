@@ -303,7 +303,7 @@ class TestPrompt(unittest.TestCase):
             self.assertIn(str(skill / "SKILL.md"), prompt)
             self.assertIn(str(human / "SKILL.md"), prompt)
             self.assertNotIn("ai-patterns.md", prompt)
-            self.assertNotIn("patterns 1-36", prompt)
+            self.assertNotIn("patterns 1-37", prompt)
             self.assertIn("humanizer", prompt.lower())
 
     def test_after_setup_names_patterns(self):
@@ -315,7 +315,7 @@ class TestPrompt(unittest.TestCase):
             (skill / "references" / "ai-patterns.md").write_text("patterns")
             prompt = build_rewrite_prompt("draft", str(skill), [])
             self.assertIn("ai-patterns.md", prompt)
-            self.assertIn("patterns 1-36", prompt)
+            self.assertIn("patterns 1-37", prompt)
 
     def test_worktree_recopied_not_cached(self):
         import tempfile

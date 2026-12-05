@@ -385,6 +385,19 @@ One rejected option may be valid. Several short, unrelated rejections are a stro
 
 Durable project names stay: define each durable name in the glossary or the message before first use, then use that durable name.
 
+### 37. Planning deliberation left in the deliverable, and sentences outside their section
+
+**Signs to watch:** A sentence that restates a planning consideration (why a column counts as an input, which options were weighed) instead of stating the outcome the reader needs; a sentence that belongs in another section (a cleaning detail inside a modeling paragraph).
+**Problem:** Deliverables sometimes keep the deliberation that led to the outcome, or hold a sentence whose subject belongs in another section.
+**Before:**
+> Sale Condition is one of those 68: it is known before listing and is an input. The parcel number fills blank neighbourhoods.
+**After:**
+> The model uses Sale Condition as one of 68 model inputs.
+
+> The cleaning section states that the parcel number fills blank neighbourhoods.
+
+The first After sentence states the outcome the reader needs, and the planning detail about when Sale Condition is known stays out. The second After sentence sits in the cleaning section whose subject the parcel number step covers.
+
 ## Check for false positives
 
 ### What not to flag

@@ -8,7 +8,7 @@ description: >
   terse compressed modes for anything another person will read later.
 license: MIT
 metadata:
-  version: "0.2.2"
+  version: "0.2.3"
 ---
 
 # Plain voice
@@ -26,7 +26,7 @@ enforce it.
 
 ## Rewrite process
 
-1. Read the source and mark each AI pattern (patterns 1-36 in references/ai-patterns.md, and its false-positive list before flagging anything).
+1. Read the source and mark each AI pattern (patterns 1-37 in references/ai-patterns.md, and its false-positive list before flagging anything).
 2. Write a draft. Read it aloud. Check rhythm, details, simple verbs
    such as is and has, and the right level of formality.
 3. Ask two questions: what still sounds AI-generated, and did the
@@ -78,6 +78,29 @@ After:
 No hygiene gate rule checks this section: a regex for comparatives without
 "than" would flag correct sentences such as "lower bound", so false
 positives would cost more than the check earns.
+
+## State the outcome, not the planning
+
+Documents, notebooks, reports, and chat replies state the outcome the reader
+needs to trust or use the deliverable, not the planning that led to the
+outcome. A planning consideration stays out of the deliverable unless the
+reader needs that planning consideration to trust or use the deliverable.
+Keep each artifact self-contained for a reader opening the artifact cold, and
+keep each sentence in the section whose subject the sentence covers, with any
+other section linking to that sentence instead of repeating that sentence.
+Code comments keep the reason behind the choice and the alternative passed
+over, because that reason is what the reader of the code needs, and code
+comments drop the rest of the planning.
+
+Before:
+> Sale Condition is one of those 68: it is known before listing and is an input.
+
+After:
+> The model uses Sale Condition as one of 68 model inputs.
+
+The After sentence states the outcome the reader of the notebook needs, and
+the planning detail about when Sale Condition is known stays out of the
+deliverable.
 
 ## Hygiene gate
 

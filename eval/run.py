@@ -360,7 +360,7 @@ def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
     (5c89b3a) has its own SKILL.md plus the humanizer SKILL.md it points
     at; the after setup has its SKILL.md plus references/ai-patterns.md.
     The wording follows the same split so the before prompt never
-    mentions patterns 1-36 in a file that does not exist there. The model
+    mentions patterns 1-37 in a file that does not exist there. The model
     then follows whichever skill it opened, so the eval measures the
     skill as written."""
     skill_path = Path(skill_dir) / "SKILL.md"
@@ -373,7 +373,7 @@ def build_rewrite_prompt(draft_text, skill_dir, humanizer_dirs=()):
         files.append(str(Path(h) / "SKILL.md"))
     read_list = "\n".join("- %s" % f for f in files)
     if has_patterns:
-        follow = ("Then follow the rewrite process in SKILL.md (and patterns 1-36 in "
+        follow = ("Then follow the rewrite process in SKILL.md (and patterns 1-37 in "
                   "references/ai-patterns.md) to rewrite the draft below.\n")
     else:
         follow = ("Then follow the rewrite process in SKILL.md (and sections 1-35 in "
