@@ -52,8 +52,8 @@ slower to write and faster to reuse six months out.
   is `on`. A factory that hangs, fails or is absent therefore delays
   neither the start of the pane nor any message under `record` or
   `off`, and shows nothing new there. The one wait that remains is
-  while the last known setting is `on` and no ask has yet gone
-  unanswered: that one ask is waited for up to 2 seconds, so that a
+  while the last known setting is `on` and the last ask was
+  answered: that ask is waited for up to 2 seconds, so that a
   switch off is learned before streaming text is held back.
   `/voice original` draws every reworded reply of the pane, a
   partly reworded one included, as its original, each ending with

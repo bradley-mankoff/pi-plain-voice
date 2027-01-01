@@ -496,8 +496,19 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 					const parsed = parseFactoryResult(run.stdout);
 
 					if (parsed !== null) {
+						const changed = knownSetting !== parsed.setting;
+
 						knownSetting = parsed.setting;
 						answered = true;
+
+						// Pi draws the restored history once before this answer lands and caches
+						// that drawing, so a changed setting must ask for a redraw: only then
+						// does the transformer run again with the setting known, start the kept
+						// lookups it held back while the setting was unknown, and draw the
+						// plain versions once those answers land.
+						if (changed) {
+							requestRedraw();
+						}
 					}
 				}
 			} catch {

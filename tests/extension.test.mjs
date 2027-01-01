@@ -441,6 +441,34 @@ async function waitForDrawn(harness, text, expected, timeout = 4000, drawOptions
 	return drawn;
 }
 
+/**
+ * Draws one text once, as pi draws a restored reply straight after
+ * session_start, and then draws it again only when the fake terminal
+ * has been invalidated since the last draw, as pi redraws only when
+ * the extension asks it to. Polling the transformer instead would
+ * supply the redraws pi never makes and hide a missing requestRedraw.
+ */
+async function drawnWhenRedrawn(harness, text, expected, timeout = 4000, drawOptions = {}) {
+	let drawn = harness.drawnText(text, drawOptions);
+	const deadline = Date.now() + timeout;
+
+	while (drawn !== expected && Date.now() < deadline) {
+		const redrawsSeen = harness.readRedraws();
+
+		while (harness.readRedraws() === redrawsSeen && Date.now() < deadline) {
+			await harness.delay(10);
+		}
+
+		if (Date.now() >= deadline) {
+			break;
+		}
+
+		drawn = harness.drawnText(text, drawOptions);
+	}
+
+	return drawn;
+}
+
 /** Whether a process id is still running, as far as signalling it with signal 0 can tell. */
 function pidIsRunning(pid) {
 	try {
@@ -500,6 +528,7 @@ async function waitForReplyCalls(harness, count, timeout = 4000) {
  */
 async function settleAndNextPrompt(harness, label) {
 	const ctx = harness.ctx();
+
 	const timed = async (what, run) => {
 		const startedAt = performance.now();
 		await run();
@@ -644,9 +673,9 @@ for (const [mode, label] of [["hang", "Hanging"], ["fail", "Failing"], ["absent"
 		} else {
 			const calls = await waitForReplyCalls(harness, 2);
 			assert.equal(calls.length, 2);
-			const handedOver = calls.map((call) => call.stdin);
-			assert.ok(handedOver.includes(REPLY), "the first reply was not handed over");
-			assert.ok(handedOver.includes(REPLY_2), "the second reply was not handed over");
+			const handedOver = new Set(calls.map((call) => call.stdin));
+			assert.ok(handedOver.has(REPLY), "the first reply was not handed over");
+			assert.ok(handedOver.has(REPLY_2), "the second reply was not handed over");
 			await harness.delay(400);
 		}
 
@@ -907,7 +936,7 @@ void test("after a restart on the same conversation, earlier replies are drawn f
 	assert.ok(sessionStart);
 	await sessionStart({ type: "session_start", reason: "startup" }, harness.ctx());
 	assert.deepEqual(harness.readLog().filter((call) => call.argv.includes("--kept")), [], "no kept version is asked for before the reply is drawn");
-	const drawn = await waitForDrawn(harness, REPLY, PLAIN_REPLY, 4000);
+	const drawn = await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY, 4000);
 	assert.equal(drawn, PLAIN_REPLY);
 	const calls = harness.readLog();
 	assert.deepEqual(replyCalls(calls), []);
@@ -1059,7 +1088,7 @@ void test("after a restart, earlier replies with the same words share one kept v
 	const sessionStart = harness.handlers.get("session_start");
 	assert.ok(sessionStart);
 	await sessionStart({ type: "session_start", reason: "startup" }, harness.ctx());
-	const drawn = await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY);
+	const drawn = await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY);
 	assert.equal(drawn, PLAIN_DONE_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
 	const calls = harness.readLog();
@@ -1120,7 +1149,7 @@ void test("after a restart under record, an earlier reply changed by pi-links is
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
 	const ctx = harness.ctx();
 	await harness.handlers.get("message_start")({ type: "message_start", message: assistant([{ type: "text", text: "Checking now." }]) }, ctx);
-	const drawn = await waitForDrawn(harness, LINKS_REPLY, PLAIN_LINKS_REPLY);
+	const drawn = await drawnWhenRedrawn(harness, LINKS_REPLY, PLAIN_LINKS_REPLY);
 	assert.equal(drawn, PLAIN_LINKS_REPLY);
 	const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
 	assert.equal(kept.length, 1);
@@ -1143,11 +1172,18 @@ void test("after a restart, a split reply with no kept version is drawn part by 
 	assert.deepEqual(harness.readLog().filter((call) => call.argv.includes("--kept")), [], "no kept version is asked for before the reply is drawn");
 	assert.equal(harness.drawnText("Alpha part."), "Alpha part.");
 	const deadline = Date.now() + 4000;
+	let redrawsSeen = harness.readRedraws();
 
 	while (harness.readLog().filter((call) => call.argv.includes("--kept")).length === 0 && Date.now() < deadline) {
-		await harness.delay(25);
+		while (harness.readRedraws() === redrawsSeen && Date.now() < deadline) {
+			await harness.delay(10);
+		}
+
+		redrawsSeen = harness.readRedraws();
+		harness.drawnText("Alpha part.");
 	}
 
+	assert.equal(harness.readLog().filter((call) => call.argv.includes("--kept")).length, 1, "the kept version was never asked for");
 	await harness.delay(300);
 	assert.equal(harness.drawnText("Alpha part."), "Alpha part.");
 	assert.equal(harness.drawnText("Beta part."), "Beta part.");
@@ -1186,7 +1222,7 @@ for (const [label, original, plain] of CHANGED_REPLIES) {
 		harness.setSessionEntries([{ id: "entry-1", type: "message", message: assistant([{ type: "text", text: original }]) }]);
 		await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
 		assert.deepEqual(harness.readLog().filter((call) => call.argv.includes("--kept")), [], "no kept version is asked for before the reply is drawn");
-		assert.equal(await waitForDrawn(harness, original, plain), plain);
+		assert.equal(await drawnWhenRedrawn(harness, original, plain), plain);
 		const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
 		assert.equal(kept.length, 1);
 		assert.equal(kept[0].stdin, original);
@@ -1217,8 +1253,8 @@ void test("after a restart, an earlier reply on another branch of the session is
 	harness.setSessionEntries([current, otherBranch]);
 	harness.setBranchEntries([current]);
 	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
-	assert.equal(await waitForDrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
-	assert.equal(await waitForDrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
 	assert.deepEqual(replyCalls(harness.readLog()), []);
 	assert.equal(harness.readLog().filter((call) => call.argv.includes("--kept")).length, 2);
 });
@@ -1361,7 +1397,7 @@ void test("after a restart, a kept partly reworded reply is drawn as its mix wit
 	harness.setSessionEntries([{ id: "entry-1", type: "message", message: assistant([{ type: "text", text: REPLY_2 }]) }]);
 	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
 	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, drawn), drawn);
 	assert.deepEqual(replyCalls(harness.readLog()), []);
 	const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
 	assert.equal(kept.length, 1);
