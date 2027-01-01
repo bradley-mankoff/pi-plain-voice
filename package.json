@@ -8,13 +8,19 @@
     "pi-package"
   ],
   "files": [
+    "bin",
     "extensions",
     "skills",
     "README.md",
     "LICENSE"
   ],
+  "bin": {
+    "plain-voice-reword": "./bin/plain-voice-reword",
+    "plain-voice-words": "./bin/plain-voice-words"
+  },
   "scripts": {
-    "lint": "oxlint ."
+    "lint": "oxlint .",
+    "test": "node --test --test-concurrency=2 tests/extension.test.mjs && python3 -m unittest discover -s tests && python3 -m unittest discover -s eval/tests"
   },
   "pi": {
     "extensions": [

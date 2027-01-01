@@ -1,0 +1,458 @@
+{
+  "model": "openrouter/openai/gpt-6.1-terra",
+  "thinking": "low",
+  "judge_model": "openrouter/openai/gpt-6.1-terra",
+  "judge_thinking": "low",
+  "records": [
+    {
+      "id": "notebook-indexer-stopped",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "The zqx-3.7 indexer failed again on this Mac.",
+        "body": "Run k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved."
+      },
+      "plain_parts": {
+        "heading": "The service that builds the searchable list [zqx-3.7 indexer] failed again on this Mac.",
+        "body": "The task that saves lessons from finished work [k7] was blocked for 4 minutes because a service returned a 503 error. Another route now copies the work and tries again if it fails, so nothing is lost and tonight's lessons will be saved."
+      },
+      "original_text": "heading:\nThe zqx-3.7 indexer failed again on this Mac.\n\nbody:\nRun k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved.",
+      "plain_text": "heading:\nThe service that builds the searchable list [zqx-3.7 indexer] failed again on this Mac.\n\nbody:\nThe task that saves lessons from finished work [k7] was blocked for 4 minutes because a service returned a 503 error. Another route now copies the work and tries again if it fails, so nothing is lost and tonight's lessons will be saved.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.866,
+      "tokens": {
+        "input": 1435,
+        "output": 335
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 3,
+      "internal_after": 2,
+      "facts_total": 6,
+      "facts_kept": 6,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "zqx-3.7 indexer",
+        "k7",
+        "Map service"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "cache-warmer-finished",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran."
+      },
+      "plain_parts": {
+        "body": "The overnight job finished loading 12,000 entries into the fast store before the busy morning. The store is again providing answers for 98% of lookups. No reader experienced a delay while the job ran."
+      },
+      "original_text": "body:\nThe bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran.",
+      "plain_text": "body:\nThe overnight job finished loading 12,000 entries into the fast store before the busy morning. The store is again providing answers for 98% of lookups. No reader experienced a delay while the job ran.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.705,
+      "tokens": {
+        "input": 1412,
+        "output": 157
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "bq-2"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "startup-crash-fixed",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "Version 2.4.1 is out for the early group.",
+        "body": "The fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "plain_parts": {
+        "heading": "Version 2.4.1 is available to people who receive it early.",
+        "body": "The fix [atlas/fix-481] stops version 2.4.1 from closing when opened by the 300 people who receive it early. An empty saved list caused the problem, and the first screen can now handle it. You can read what changed at https://example.com/releases/2.4.1."
+      },
+      "original_text": "heading:\nVersion 2.4.1 is out for the early group.\n\nbody:\nThe fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1.",
+      "plain_text": "heading:\nVersion 2.4.1 is available to people who receive it early.\n\nbody:\nThe fix [atlas/fix-481] stops version 2.4.1 from closing when opened by the 300 people who receive it early. An empty saved list caused the problem, and the first screen can now handle it. You can read what changed at https://example.com/releases/2.4.1.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.193,
+      "tokens": {
+        "input": 1442,
+        "output": 188
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "atlas/fix-481"
+      ],
+      "unclear_after": [
+        "atlas/fix-481"
+      ],
+      "errors": []
+    },
+    {
+      "id": "search-caught-up",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "Search is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00."
+      },
+      "plain_parts": {
+        "body": "Search results are up to date again. The scheduled task that updates the search index caught up the part that was 2 hours behind [shard-9], so all 48,000 documents can now be found. Tonight, the task will start fresh at 03:00."
+      },
+      "original_text": "body:\nSearch is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00.",
+      "plain_text": "body:\nSearch results are up to date again. The scheduled task that updates the search index caught up the part that was 2 hours behind [shard-9], so all 48,000 documents can now be found. Tonight, the task will start fresh at 03:00.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.231,
+      "tokens": {
+        "input": 1405,
+        "output": 174
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 2,
+      "internal_after": 1,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [
+        "shard-9"
+      ],
+      "errors": []
+    },
+    {
+      "id": "mail-queue-checked",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "plain_parts": {
+        "body": "No outgoing messages are waiting to be sent. The mail service held 212 messages for 3 minutes while it prepared its connections. It then tried all 212 again and delivered them; none was lost. You can check for waiting messages yourself by running:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "original_text": "body:\nThe mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "plain_text": "body:\nNo outgoing messages are waiting to be sent. The mail service held 212 messages for 3 minutes while it prepared its connections. It then tried all 212 again and delivered them; none was lost. You can check for waiting messages yourself by running:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.619,
+      "tokens": {
+        "input": 1416,
+        "output": 191
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 3,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "smtp-relay-q",
+        "queuectl"
+      ],
+      "unclear_after": [
+        "queuectl",
+        "smtp-relay-q"
+      ],
+      "errors": []
+    },
+    {
+      "id": "choose-the-weekly-report",
+      "kind": "question",
+      "original_parts": {
+        "body": "The weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export."
+      },
+      "plain_parts": {
+        "body": "You can receive your weekly summary on Friday morning or Monday. Which do you prefer?\n\nQuestion 1: Would you prefer to receive it on Friday morning?\n\nQuestion 2: Would you prefer to receive it on Monday morning?"
+      },
+      "original_text": "body:\nThe weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export.",
+      "plain_text": "body:\nYou can receive your weekly summary on Friday morning or Monday. Which do you prefer?\n\nQuestion 1: Would you prefer to receive it on Friday morning?\n\nQuestion 2: Would you prefer to receive it on Monday morning?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.145,
+      "tokens": {
+        "input": 1409,
+        "output": 111
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 4,
+      "internal_after": 0,
+      "facts_total": 3,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "kpi-export"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "approve-old-file-archive",
+      "kind": "question",
+      "original_parts": {
+        "body": "Should the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs."
+      },
+      "plain_parts": {
+        "body": "Should a scheduled process move files older than 7 years to a different place for storage? About 40,000 files would move, they would remain readable within 1 day, and none would be deleted. You have 90 days to object before the process runs for the first time."
+      },
+      "original_text": "body:\nShould the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs.",
+      "plain_text": "body:\nShould a scheduled process move files older than 7 years to a different place for storage? About 40,000 files would move, they would remain readable within 1 day, and none would be deleted. You have 90 days to object before the process runs for the first time.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.416,
+      "tokens": {
+        "input": 1409,
+        "output": 205
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 5,
+      "facts_kept": 4,
+      "lost": [
+        "the sweep would move files older than 7 years into long-term storage for rarely opened files"
+      ],
+      "changed": [],
+      "added": [
+        "The process is scheduled."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "rs-4"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "book-the-workshop-room",
+      "kind": "question",
+      "original_parts": {
+        "body": "The roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "plain_parts": {
+        "body": "The booking tool reserved Room 4 for Thursday at 14:00, but a panel on the projector is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "original_text": "body:\nThe roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "plain_text": "body:\nThe booking tool reserved Room 4 for Thursday at 14:00, but a panel on the projector is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.707,
+      "tokens": {
+        "input": 1417,
+        "output": 234
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "roomcast-bridge"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "photo-storage-plan",
+      "kind": "plan",
+      "original_parts": {
+        "heading": "Plan: move photos to the photo-bucket px-9 in 3 steps.",
+        "body": "Step 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "plain_parts": {
+        "heading": "Plan: move photos to a new storage location [photo-bucket px-9] in 3 steps.",
+        "body": "Step 1 on Monday: an automated task [migration job m-12] copies 900,000 photos to the new storage location while keeping the old copies in place. Step 2 on Wednesday: someone checks 10 sample albums by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "original_text": "heading:\nPlan: move photos to the photo-bucket px-9 in 3 steps.\n\nbody:\nStep 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are.",
+      "plain_text": "heading:\nPlan: move photos to a new storage location [photo-bucket px-9] in 3 steps.\n\nbody:\nStep 1 on Monday: an automated task [migration job m-12] copies 900,000 photos to the new storage location while keeping the old copies in place. Step 2 on Wednesday: someone checks 10 sample albums by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.552,
+      "tokens": {
+        "input": 1463,
+        "output": 227
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 3,
+      "internal_after": 2,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "ship-version-3-question",
+      "kind": "release-question",
+      "original_parts": {
+        "body": "Version 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?"
+      },
+      "plain_parts": {
+        "body": "Version 3.2.0 is ready to release. A switch would turn the new feature on for 5% of accounts first, and the change could be reversed in 10 minutes if something goes wrong. Should we release it on Thursday, or wait until the switch has been tested on 2 accounts within the organization for a week?"
+      },
+      "original_text": "body:\nVersion 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?",
+      "plain_text": "body:\nVersion 3.2.0 is ready to release. A switch would turn the new feature on for 5% of accounts first, and the change could be reversed in 10 minutes if something goes wrong. Should we release it on Thursday, or wait until the switch has been tested on 2 accounts within the organization for a week?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.053,
+      "tokens": {
+        "input": 1423,
+        "output": 275
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "release train r-18",
+        "lantern feature flag"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "new-search-live-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "The new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February."
+      },
+      "plain_parts": {
+        "body": "Since Monday, all 1,200 teams have been using the new system that provides search results [search-index v9]. Results now arrive in under 1 second, old saved searches still work, and the old search system will be switched off on 15 February."
+      },
+      "original_text": "body:\nThe new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February.",
+      "plain_text": "body:\nSince Monday, all 1,200 teams have been using the new system that provides search results [search-index v9]. Results now arrive in under 1 second, old saved searches still work, and the old search system will be switched off on 15 February.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.505,
+      "tokens": {
+        "input": 1406,
+        "output": 145
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 4,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [
+        "Being live for all teams is changed to all teams having used it since Monday."
+      ],
+      "added": [
+        "All 1,200 teams have been using the new system since Monday."
+      ],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "price-change-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "From 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew."
+      },
+      "plain_parts": {
+        "body": "From 1 February, the subscription for teams will cost $15 a month instead of $12. The record that shows the change on your next bill is [bm-3]. If you pay yearly, your price will remain $12 until your subscription renews."
+      },
+      "original_text": "body:\nFrom 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew.",
+      "plain_text": "body:\nFrom 1 February, the subscription for teams will cost $15 a month instead of $12. The record that shows the change on your next bill is [bm-3]. If you pay yearly, your price will remain $12 until your subscription renews.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.557,
+      "tokens": {
+        "input": 1405,
+        "output": 238
+      },
+      "model_returned": "openrouter/openai/gpt-6.1-terra",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 3,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "bm-3"
+      ],
+      "unclear_after": [
+        "[bm-3]"
+      ],
+      "errors": []
+    }
+  ],
+  "summary": {
+    "messages": 12,
+    "internal_before": 26,
+    "internal_after": 9,
+    "internal_after_measured": 12,
+    "facts_total": 53,
+    "facts_kept": 51,
+    "facts_measured": 12,
+    "unclear_before": 13,
+    "unclear_before_measured": 12,
+    "unclear_after": 5,
+    "unclear_after_measured": 12,
+    "median_seconds": 3.5855,
+    "slowest_seconds": 4.866,
+    "over_8_seconds": 0,
+    "tokens_input": 17042,
+    "tokens_output": 2480,
+    "tokens_measured": 12,
+    "refused": 0,
+    "failed": 0
+  },
+  "verdict": {
+    "unclear_before_total": 13,
+    "unclear_after_total": 5,
+    "fewer_unclear": true,
+    "unclear_measured": true,
+    "every_fact_kept": false,
+    "over_8_seconds": 0,
+    "missing": []
+  },
+  "date": "2027-01-01",
+  "prompt_path": "bin/plain-voice-reword.prompt.txt",
+  "messages_path": "eval/plain-proof/messages.json"
+}

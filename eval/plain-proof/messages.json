@@ -1,0 +1,253 @@
+{
+  "messages": [
+    {
+      "id": "notebook-indexer-stopped",
+      "kind": "closing-reply",
+      "parts": {
+        "heading": "The zqx-3.7 indexer failed again on this Mac.",
+        "body": "Run k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved."
+      },
+      "background": "A notes app keeps a searchable list of lessons from finished agent work, so later sessions can find them. A second copying route with retries is being added.",
+      "keep": [
+        "nothing is lost"
+      ],
+      "facts": [
+        "the zqx-3.7 indexer failed again on this Mac",
+        "Run k7 saves lessons from finished work",
+        "Run k7 was blocked for 4 minutes",
+        "the Map service returned 503",
+        "a second route now copies the work with retries",
+        "nothing is lost and tonight's lessons will be saved"
+      ],
+      "internal_names": [
+        "zqx-3.7 indexer",
+        "Run k7",
+        "Map service",
+        "zqx-3.7",
+        "k7",
+        "Map"
+      ]
+    },
+    {
+      "id": "cache-warmer-finished",
+      "kind": "closing-reply",
+      "parts": {
+        "body": "The bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran."
+      },
+      "background": "A small app answers lookups quickly by keeping recent answers in a fast store. An overnight job fills that store before the busy morning.",
+      "keep": [],
+      "facts": [
+        "the bq-2 cache warmer finished its overnight pass",
+        "12,000 entries were preloaded before the morning rush",
+        "the entries went into the quick-look store",
+        "the store's hit rate is back at 98%",
+        "no reader saw a delay while the warmer ran"
+      ],
+      "internal_names": [
+        "bq-2 cache warmer",
+        "quick-look store",
+        "bq-2"
+      ]
+    },
+    {
+      "id": "startup-crash-fixed",
+      "kind": "closing-reply",
+      "parts": {
+        "heading": "Version 2.4.1 is out for the early group.",
+        "body": "The fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "background": "A desktop app lost an empty list saved from an earlier session and closed at startup. A fix was prepared for the early group.",
+      "keep": [],
+      "facts": [
+        "version 2.4.1 is out for the early group",
+        "version 2.4.1 no longer closes on open for the 300 people in the early group",
+        "the cause was an empty saved list",
+        "the first screen now handles an empty saved list",
+        "the release notes are at https://example.com/releases/2.4.1"
+      ],
+      "internal_names": [
+        "atlas/fix-481"
+      ]
+    },
+    {
+      "id": "search-caught-up",
+      "kind": "closing-reply",
+      "parts": {
+        "body": "Search is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00."
+      },
+      "background": "A search index must be rebuilt regularly so new documents can be found. One part of the index fell 2 hours behind.",
+      "keep": [],
+      "facts": [
+        "search is current again",
+        "the reindexing job caught up after falling 2 hours behind",
+        "all 48,000 documents are findable",
+        "tonight's run starts from a clean slate at 03:00"
+      ],
+      "internal_names": [
+        "reindex cron",
+        "shard-9"
+      ]
+    },
+    {
+      "id": "mail-queue-checked",
+      "kind": "closing-reply",
+      "parts": {
+        "body": "The mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "background": "Outgoing mail passes through a relay queue. The relay paused briefly while it prepared its connections, then delivered everything.",
+      "keep": [],
+      "facts": [
+        "the mail queue is empty",
+        "smtp-relay-q held 212 messages for 3 minutes",
+        "the hold happened while its connection pool warmed up",
+        "all 212 messages were retried and delivered",
+        "none of the messages was lost"
+      ],
+      "internal_names": [
+        "smtp-relay-q",
+        "connection pool"
+      ]
+    },
+    {
+      "id": "choose-the-weekly-report",
+      "kind": "question",
+      "parts": {
+        "body": "The weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export."
+      },
+      "background": "Two existing jobs can each produce the same weekly summary, on different days.",
+      "keep": [],
+      "facts": [
+        "the weekly-digest job can send the summary on Friday morning",
+        "the kpi-export can send the summary on Monday",
+        "the reader is asked to choose between the two"
+      ],
+      "internal_names": [
+        "weekly-digest job",
+        "kpi-export",
+        "weekly-digest"
+      ]
+    },
+    {
+      "id": "approve-old-file-archive",
+      "kind": "question",
+      "parts": {
+        "body": "Should the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs."
+      },
+      "background": "Old files are rarely opened. A yearly sweep can move them to cheaper storage while keeping them readable.",
+      "keep": [],
+      "facts": [
+        "the sweep would move files older than 7 years into long-term storage for rarely opened files",
+        "about 40,000 files would move",
+        "moved files would stay readable within 1 day",
+        "nothing would be deleted",
+        "there are 90 days to object before the first sweep runs"
+      ],
+      "internal_names": [
+        "retention sweep rs-4",
+        "cold storage",
+        "rs-4"
+      ]
+    },
+    {
+      "id": "book-the-workshop-room",
+      "kind": "question",
+      "parts": {
+        "body": "The roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "background": "A booking tool reserves rooms and equipment. One room's projector is being repaired, so the workshop may need to move.",
+      "keep": [],
+      "facts": [
+        "Room 4 is booked for Thursday at 14:00",
+        "the projector panel is still being repaired and will not be ready",
+        "Room 9 seats 20 people",
+        "the reader is asked whether to move to Room 9 or stay in Room 4 without a projector"
+      ],
+      "internal_names": [
+        "roomcast-bridge",
+        "projector panel px-2",
+        "px-2"
+      ]
+    },
+    {
+      "id": "photo-storage-plan",
+      "kind": "plan",
+      "parts": {
+        "heading": "Plan: move photos to the photo-bucket px-9 in 3 steps.",
+        "body": "Step 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "background": "Photos are being moved to a new storage bucket. The old copies are kept until samples pass checks, so a failed move loses nothing.",
+      "keep": [],
+      "facts": [
+        "the move to photo-bucket px-9 happens in 3 steps",
+        "step 1 on Monday copies 900,000 photos while the old copies stay in place",
+        "step 2 on Wednesday checks 10 sample albums by hand",
+        "step 3 next Monday deletes the old copies only if every check passes",
+        "if a check fails, the move stops and the photos stay where they are"
+      ],
+      "internal_names": [
+        "photo-bucket px-9",
+        "migration job m-12",
+        "px-9",
+        "m-12"
+      ]
+    },
+    {
+      "id": "ship-version-3-question",
+      "kind": "release-question",
+      "parts": {
+        "body": "Version 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?"
+      },
+      "background": "A release is prepared and can be sent to a small share of accounts first, with a quick way back if something goes wrong.",
+      "keep": [],
+      "facts": [
+        "version 3.2.0 is ready to ship",
+        "the new feature flag would reach 5% of accounts first",
+        "a rollback takes 10 minutes",
+        "the reader is asked whether to ship on Thursday or wait until the flag has been tested on 2 internal accounts for a week"
+      ],
+      "internal_names": [
+        "release train r-18",
+        "lantern feature flag",
+        "r-18",
+        "lantern"
+      ]
+    },
+    {
+      "id": "new-search-live-news",
+      "kind": "news",
+      "parts": {
+        "body": "The new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February."
+      },
+      "background": "A rebuilt search index replaces the old one for every team. Old saved searches still work, and the old index is retired later.",
+      "keep": [],
+      "facts": [
+        "the new search-index v9 is live for all 1,200 teams since Monday",
+        "results now arrive in under 1 second",
+        "old saved searches keep working",
+        "the old index will be switched off on 15 February"
+      ],
+      "internal_names": [
+        "search-index v9",
+        "search-index"
+      ]
+    },
+    {
+      "id": "price-change-news",
+      "kind": "news",
+      "parts": {
+        "body": "From 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew."
+      },
+      "background": "A subscription price changes for monthly plans. Yearly plans keep the old price until renewal, and the change appears on the next invoice.",
+      "keep": [],
+      "facts": [
+        "from 1 February the Team plan goes from $12 to $15 a month",
+        "the change will show on the next invoice",
+        "yearly plans keep the $12 price until they renew"
+      ],
+      "internal_names": [
+        "billing meter bm-3",
+        "bm-3"
+      ]
+    }
+  ]
+}
