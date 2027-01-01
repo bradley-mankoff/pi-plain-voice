@@ -150,7 +150,7 @@ configuration folder (`$XDG_CONFIG_HOME`, or `~/.config` when that
 variable is unset):
 
 ```json
-{"model": "muse-sdk/muse-ember-1.1", "thinking": "off", "extension": "~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription"}
+{"model": "anthropic/claude-haiku-5-5", "thinking": "off"}
 ```
 
 The settings file must name the thinking level as well as the model.
@@ -160,8 +160,17 @@ level is missing, and exits 4. The `extension` key is
 optional. It names the one pi extension the chosen model's provider
 needs, and that one extension is loaded with `-e` while extension
 discovery stays off, so no other extension loads. A `~` at the start
-of the path expands to the home folder. Models whose provider pi
-carries built in need no extension key. When the settings file names
+of the path expands to the home folder. A model whose provider pi
+does not carry built in names that extension beside the model and
+the thinking level, as this settings file does for
+`muse-sdk/muse-ember-1.1`:
+
+```json
+{"model": "muse-sdk/muse-ember-1.1", "thinking": "off", "extension": "~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription"}
+```
+
+Models whose provider pi carries built in need no extension key, as
+the settings file above shows. When the settings file names
 a model and an extension that cannot be used, the program starts
 nothing, prints the originals with a reason saying the extension
 cannot be used -- not that no model is chosen -- and exits 4.
@@ -352,13 +361,12 @@ with the rewording prompt verbatim. Rerun it after a change to that
 prompt or to the model:
 
 ```sh
-python3 eval/plain_proof.py --model muse-sdk/muse-ember-1.1 --thinking off \
-    --extension ~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription
+python3 eval/plain_proof.py --model anthropic/claude-haiku-5-5 --thinking off
 python3 eval/plain_proof.py --model openrouter/openai/gpt-6.1-terra --thinking low
 ```
 
 One judge model judges both runs, so the reports are comparable: GPT
-Terra 6.1 on low thinking by default, including for the Muse run,
+Terra 6.1 on low thinking by default, including for the Claude Haiku run,
 because a model marking its own rewrites missed changed meanings
 another judge found (`--judge-model`, `--judge-thinking`, and
 `--judge-extension` override it). Reports land in
