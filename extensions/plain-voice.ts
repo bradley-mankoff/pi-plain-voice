@@ -14,7 +14,11 @@
  * Closing replies are shown in plain words once the Factory's plain
  * words layer is on. The extension asks `factory plain --mode` before
  * each assistant message begins, so switching the layer counts from the
- * next message. With the layer on, no streaming text is drawn; when a
+ * next message, but it waits for that answer only while the last known
+ * setting is on and the last ask was answered: while the last known
+ * setting is record, off or not yet known, and after an ask has gone
+ * unanswered, the ask runs without holding the message up. With the
+ * layer on, no streaming text is drawn; when a
  * message finishes without a tool call, the whole reply goes to
  * `factory plain --reply` and a short line, "Writing the plain
  * version", stands in its place until the answer is there, then the
@@ -84,7 +88,7 @@ const AS_WRITTEN = "As the agent wrote it";
 /** How long a `factory plain --reply` answer may take before the original is drawn, marked not reworded. */
 const REPLY_TIMEOUT_MS = 10_000;
 
-/** How long the pane waits for `factory plain --mode` before a message begins; the setting read is local and quick. */
+/** How long the pane can wait for `factory plain --mode` where it waits at all; the setting read is local and quick. */
 const MODE_TIMEOUT_MS = 2000;
 
 type Mode = "strict" | "relaxed" | "off";
@@ -411,6 +415,17 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 	let modePromise: Promise<void> | null = null;
 
 	/**
+	 * Whether the last mode ask gave no usable answer, by hanging, failing
+	 * or being absent. Once true the pane stops waiting for mode answers
+	 * even where the last known setting is on, so one unanswered ask cannot
+	 * delay every message that follows it. Only a usable mode answer clears
+	 * it: a reply answer also names the setting, but the factory can answer
+	 * a reply while its mode ask hangs, and clearing on that alone would
+	 * start the waits again.
+	 */
+	let modeUnanswered = false;
+
+	/**
 	 * The one table from a text part's key to its version, with the
 	 * part's place in its reply. Every text part of a closing reply is
 	 * in the table: the first part is drawn as the waiting line or the
@@ -472,6 +487,8 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		}
 
 		modePromise = (async () => {
+			let answered = false;
+
 			try {
 				const run = await runFactory(["plain", "--mode"], "", MODE_TIMEOUT_MS);
 
@@ -480,16 +497,42 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 
 					if (parsed !== null) {
 						knownSetting = parsed.setting;
+						answered = true;
 					}
 				}
 			} catch {
 				// The setting stays as last known, so the message begins with text drawn as written.
 			}
+
+			modeUnanswered = !answered;
 		})().finally(() => {
 			modePromise = null;
 		});
 
 		return modePromise;
+	};
+
+	/**
+	 * Starts the mode ask at a point where the pane must know the setting
+	 * before it draws or carries on: a message beginning, and the start of
+	 * the session. Pi awaits these handlers, so waiting here holds the
+	 * message itself up. The pane therefore waits only where the waiting
+	 * decides what is drawn: while the last known setting is on and the
+	 * last ask was answered, because then a switch off must be learned
+	 * before streaming text is held back. While the last known setting is
+	 * record, off or not yet known, and after an ask has gone unanswered,
+	 * the ask runs on without waiting; a switch to on is then learned from
+	 * that same ask, and from a reply's own answer, without any message
+	 * having been held up for it.
+	 */
+	const askModeBeforeStart = async (): Promise<void> => {
+		if (knownSetting === "on" && !modeUnanswered) {
+			await refreshMode();
+
+			return;
+		}
+
+		void refreshMode();
 	};
 
 	/** Settles one entry from a failed or unanswered ask: marked only where the layer is on, untouched elsewhere. */
@@ -508,10 +551,30 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		}
 	};
 
+	/**
+	 * Settles a failed ask. A failed ask carries no setting of its own, so
+	 * where the setting is not yet known the mark depends on a mode answer
+	 * that may still be on its way from the ask started before the message
+	 * began. Waiting for that answer here delays nothing the person waits
+	 * for: this runs in the ask's own background chain, after the message
+	 * has finished, and where a mode ask is already in flight that same
+	 * ask is the one waited for. Where none is in flight, the last known
+	 * setting stands, as it did before asks ran in the background.
+	 */
+	const settleFailedEntry = async (entry: ReplyEntry, timedOut: boolean): Promise<void> => {
+		const pendingModeAsk = modePromise;
+
+		if (entry.setting !== "on" && knownSetting === null && pendingModeAsk !== null) {
+			await pendingModeAsk;
+		}
+
+		failEntry(entry, timedOut);
+	};
+
 	/** Settles one entry from the factory's answer and redraws, so the plain version takes its place without a key. */
-	const answerEntry = (entry: ReplyEntry, run: FactoryRun | null): void => {
+	const answerEntry = async (entry: ReplyEntry, run: FactoryRun | null): Promise<void> => {
 		if (run === null || run.timedOut || (!run.tookLine && run.code !== 0)) {
-			failEntry(entry, run?.timedOut ?? false);
+			await settleFailedEntry(entry, run?.timedOut ?? false);
 
 			return;
 		}
@@ -519,7 +582,7 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		const parsed = parseFactoryResult(run.stdout);
 
 		if (parsed === null) {
-			failEntry(entry, false);
+			await settleFailedEntry(entry, false);
 
 			return;
 		}
@@ -545,9 +608,9 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 				}
 
 				const run = await runFactory(replyArgs(entry.source === "kept"), entry.original, REPLY_TIMEOUT_MS);
-				answerEntry(entry, run);
+				await answerEntry(entry, run);
 			} catch {
-				failEntry(entry, false);
+				await settleFailedEntry(entry, false);
 			} finally {
 				if (acquired) {
 					releaseKept();
@@ -731,13 +794,13 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		return first ? entry.plain : "";
 	});
 
-	// Asked before a message begins, so the pane knows whether to hold its text back while it streams.
+	// Asked before a message begins, so the pane knows whether to hold its text back while it streams. The ask is awaited only where the last known setting is on and the last ask was answered (see askModeBeforeStart), so a hanging, failing or absent factory delays no message under record, off or an unknown setting, and no message at all after an ask has gone unanswered.
 	pi.on("message_start", async (event, ctx) => {
 		if (ctx.mode !== "tui" || event.message.role !== "assistant") {
 			return;
 		}
 
-		await refreshMode();
+		await askModeBeforeStart();
 	});
 
 	// A finished message is handed over as it finishes: a prompt typed while
@@ -791,7 +854,7 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 			// Without the terminal, later answers still land on the next draw.
 		}
 
-		await refreshMode();
+		await askModeBeforeStart();
 
 		for (const sessionEntry of ctx.sessionManager?.getEntries() ?? ctx.sessionManager?.buildContextEntries() ?? []) {
 			if (sessionEntry.type !== "message") {

@@ -7,8 +7,9 @@
  * record, off, on, on-slow (a reply after 500ms), on-slower (after
  * 2s), on-failed (a reason), on-null-failed (no text and a reason),
  * on-partly (a mix and a reason), on-command-fails (an exit),
- * on-garbage (an answer in no agreed shape), on-hang-reply and hang
- * (no answer), on-half-hang-reply (half a line, then no answer),
+ * on-garbage (an answer in no agreed shape), on-hang-reply (no answer
+ * to a reply) and hang (no answer to any call, --mode included),
+ * on-half-hang-reply (half a line, then no answer),
  * on-late-close (the line at once, closing only after 12s),
  * on-split-line (the line in two pieces, then a late close),
  * hang-mode (no answer to --mode), fail.
@@ -103,6 +104,13 @@ process.stdin.on("end", () => {
 	const plainFor = (text) => (Object.prototype.hasOwnProperty.call(PLAIN_BY_ORIGINAL, text) ? PLAIN_BY_ORIGINAL[text] : text);
 	const partlyFor = (text) => (Object.prototype.hasOwnProperty.call(PARTLY_BY_ORIGINAL, text) ? PARTLY_BY_ORIGINAL[text] : text);
 	const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
+	if (mode === "hang") {
+		if (process.env.FAKE_FACTORY_PID) {
+			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
+		}
+		setTimeout(() => {}, 30000);
+		return;
+	}
 	if (mode === "hang-mode" && argv[1] === "--mode") {
 		if (process.env.FAKE_FACTORY_PID) {
 			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
@@ -149,7 +157,7 @@ process.stdin.on("end", () => {
 		setTimeout(() => { process.stdout.write(line.slice(cut)); setTimeout(() => {}, 4000); }, 300);
 		return;
 	}
-	if (mode === "hang" || mode === "on-hang-reply") {
+	if (mode === "on-hang-reply") {
 		if (process.env.FAKE_FACTORY_PID) {
 			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
 		}
@@ -482,18 +490,33 @@ async function waitForReplyCalls(harness, count, timeout = 4000) {
 }
 
 /**
- * One finished reply and the next prompt after it: finishing the reply
- * must not wait for the factory, and the next prompt must be taken at
- * once, with the voice section in place as proof the prompt ran.
+ * Times the handlers pi itself awaits, each on its own: session_start,
+ * message_start and message_end for one finished reply and for the
+ * next message after it. Pi waits for each handler before it shows or
+ * continues a message, so each one must return at once however the
+ * factory behaved: hanging on every call, failing or absent. The
+ * next prompt must then still run, with the voice section in place as
+ * proof it ran.
  */
 async function settleAndNextPrompt(harness, label) {
 	const ctx = harness.ctx();
-	const message = assistant([{ type: "text", text: REPLY }]);
-	await runMessage(harness, message, ctx);
+	const timed = async (what, run) => {
+		const startedAt = performance.now();
+		await run();
+		const elapsed = performance.now() - startedAt;
+		assert.ok(elapsed < 1000, `${label} factory delayed ${what} by ${Math.round(elapsed)} ms`);
+	};
+
+	await timed("session start", () => harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx));
+
+	for (const text of [REPLY, REPLY_2]) {
+		const message = assistant([{ type: "text", text }]);
+		await timed("the start of a message", () => harness.handlers.get("message_start")({ type: "message_start", message }, ctx));
+		await timed("the end of a message", () => harness.handlers.get("message_end")({ type: "message_end", message }, ctx));
+	}
+
 	const sections = {};
-	const promptStarted = performance.now();
 	await harness.handlers.get("before_agent_start")({ type: "before_agent_start", systemPromptOptions: { sections } }, ctx);
-	assert.ok(performance.now() - promptStarted < 1000, `${label} factory delayed the next prompt`);
 	assert.equal(sections.plain_voice, BASELINE_VOICE);
 }
 
@@ -619,9 +642,11 @@ for (const [mode, label] of [["hang", "Hanging"], ["fail", "Failing"], ["absent"
 		if (mode === "absent") {
 			await harness.delay(600);
 		} else {
-			const calls = await waitForReplyCalls(harness, 1);
-			assert.equal(calls.length, 1);
-			assert.equal(calls[0].stdin, REPLY);
+			const calls = await waitForReplyCalls(harness, 2);
+			assert.equal(calls.length, 2);
+			const handedOver = calls.map((call) => call.stdin);
+			assert.ok(handedOver.includes(REPLY), "the first reply was not handed over");
+			assert.ok(handedOver.includes(REPLY_2), "the second reply was not handed over");
 			await harness.delay(400);
 		}
 
@@ -629,6 +654,32 @@ for (const [mode, label] of [["hang", "Hanging"], ["fail", "Failing"], ["absent"
 		assert.equal(harness.drawnText(REPLY), REPLY);
 	});
 }
+
+void test("once the layer is on, a hanging factory delays at most the first message start and no later one", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	const ctx = harness.ctx();
+	// Establish the layer as on, and no mode ask in flight: streaming text is
+	// held back only once the setting is known, and the second start below
+	// waits for a fresh ask that answers, so it ends with none in flight.
+	const checking = assistant([{ type: "text", text: "Checking now." }]);
+	await harness.handlers.get("message_start")({ type: "message_start", message: checking }, ctx);
+	assert.equal(await waitForDrawn(harness, "Checking now.", "", 4000, { isStreaming: true }), "");
+	await harness.handlers.get("message_start")({ type: "message_start", message: checking }, ctx);
+
+	harness.applyEnv({ FAKE_FACTORY_MODE: "hang" });
+	const elapsed = [];
+
+	for (const text of ["Checking one.", "Checking two.", "Checking three."]) {
+		const startedAt = performance.now();
+		await harness.handlers.get("message_start")({ type: "message_start", message: assistant([{ type: "text", text }]) }, ctx);
+		elapsed.push(performance.now() - startedAt);
+	}
+
+	assert.ok(elapsed[0] < 3000, `the first message start waited ${Math.round(elapsed[0])} ms for the hanging factory`);
+	assert.ok(elapsed[1] < 1000, `the second message start was delayed ${Math.round(elapsed[1])} ms by the hanging factory`);
+	assert.ok(elapsed[2] < 1000, `the third message start was delayed ${Math.round(elapsed[2])} ms by the hanging factory`);
+});
 
 for (const setting of ["record", "on", "off"]) {
 	void test(`the prompt rules and the messages handed to the model are the same as before on ${setting} for one made-up exchange`, async (t) => {
@@ -706,14 +757,14 @@ void test("with the layer on, no streaming text is drawn and a completed progres
 	], "toolUse");
 
 	await harness.handlers.get("message_start")({ type: "message_start", message: progress }, ctx);
-	const calls = harness.readLog();
+	const calls = await harness.waitForLog(1);
 	assert.deepEqual(calls[0].argv, ["plain", "--mode"]);
-	assert.equal(harness.drawnText("Checking the notebooks now.", { isStreaming: true }), "");
+	assert.equal(await waitForDrawn(harness, "Checking the notebooks now.", "", 4000, { isStreaming: true }), "");
 	await harness.handlers.get("message_end")({ type: "message_end", message: progress }, ctx);
 	assert.equal(harness.drawnText("Checking the notebooks now.", { isStreaming: false }), "Checking the notebooks now.");
 	await harness.delay(300);
 	assert.deepEqual(replyCalls(harness.readLog()), []);
-	assert.equal(harness.readLog().length, 1, "the completed progress line was not looked up among kept versions either");
+	assert.equal(harness.readLog().length, 1, `the completed progress line was not looked up among kept versions either: ${JSON.stringify(harness.readLog())}`);
 });
 
 void test("with the layer on, a closing reply shows Writing the plain version, then the plain version only", async (t) => {
@@ -723,9 +774,9 @@ void test("with the layer on, a closing reply shows Writing the plain version, t
 	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
-	assert.equal(harness.drawnText(REPLY, { isStreaming: true }), "");
+	assert.equal(await waitForDrawn(harness, REPLY, "", 4000, { isStreaming: true }), "");
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
 	const drawn = await waitForDrawn(harness, REPLY, PLAIN_REPLY, 4000);
 	assert.equal(drawn, PLAIN_REPLY);
 	const calls = await waitForReplyCalls(harness, 1);
@@ -763,7 +814,7 @@ void test("with the layer on, a command that gives no answer within 10 seconds d
 	const message = assistant([{ type: "text", text: REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
 	await harness.delay(9000);
 	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
 	const deadline = Date.now() + 4000;
@@ -806,7 +857,7 @@ void test("a closing reply split across text parts is drawn as one plain version
 
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText("First part of the answer."), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, "First part of the answer.", "Writing the plain version"), "Writing the plain version");
 	assert.equal(harness.drawnText("Second part follows."), "");
 	assert.equal(await waitForDrawn(harness, "First part of the answer.", PLAIN_REPLY_SPLIT), PLAIN_REPLY_SPLIT);
 	assert.equal(harness.drawnText("First part of the answer."), PLAIN_REPLY_SPLIT);
@@ -900,7 +951,7 @@ void test("a reply changed by an earlier transformer still shows the waiting lin
 	const message = assistant([{ type: "text", text: LINKS_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(LINKS_REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, LINKS_REPLY, "Writing the plain version"), "Writing the plain version");
 	assert.equal(await waitForDrawn(harness, LINKS_REPLY, PLAIN_LINKS_REPLY), PLAIN_LINKS_REPLY);
 	const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
 	assert.deepEqual(kept, []);
@@ -914,7 +965,7 @@ void test("a reply with a mermaid block changed by the earlier mermaid transform
 	const message = assistant([{ type: "text", text: MERMAID_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(MERMAID_REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, MERMAID_REPLY, "Writing the plain version"), "Writing the plain version");
 	assert.equal(await waitForDrawn(harness, MERMAID_REPLY, PLAIN_MERMAID_REPLY), PLAIN_MERMAID_REPLY);
 });
 
@@ -1023,7 +1074,7 @@ void test("a factory that gives no mode answer lets the message begin with its t
 	const message = assistant([{ type: "text", text: REPLY }]);
 	const started = performance.now();
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
-	assert.ok(performance.now() - started < 4000, "the mode ask was given up waiting rather than holding the message");
+	assert.ok(performance.now() - started < 1000, "the pane waited for the mode ask rather than letting the message begin at once");
 	assert.equal(harness.drawnText(REPLY, { isStreaming: true }), REPLY);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
 	const calls = await waitForReplyCalls(harness, 1);
@@ -1039,7 +1090,7 @@ void test("a mermaid reply in a tilde fence still shows its plain version", asyn
 	const message = assistant([{ type: "text", text: MERMAID_TILDE_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(MERMAID_TILDE_REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, MERMAID_TILDE_REPLY, "Writing the plain version"), "Writing the plain version");
 	assert.equal(await waitForDrawn(harness, MERMAID_TILDE_REPLY, PLAIN_MERMAID_TILDE_REPLY), PLAIN_MERMAID_TILDE_REPLY);
 });
 
@@ -1123,7 +1174,7 @@ for (const [label, original, plain] of CHANGED_REPLIES) {
 		const message = assistant([{ type: "text", text: original }]);
 		await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 		await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-		assert.equal(harness.drawnText(original), "Writing the plain version");
+		assert.equal(await waitForDrawn(harness, original, "Writing the plain version"), "Writing the plain version");
 		assert.equal(await waitForDrawn(harness, original, plain), plain);
 		assert.deepEqual(harness.readLog().filter((call) => call.argv.includes("--kept")), []);
 	});
@@ -1368,7 +1419,7 @@ void test("a stand-in that prints half a line and then hangs is stopped at 10 se
 	const message = assistant([{ type: "text", text: REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
 	const pid = await waitForStandinPid(harness);
 	assert.ok(pid > 0, "the stand-in wrote its process id");
 	await harness.delay(9000);
