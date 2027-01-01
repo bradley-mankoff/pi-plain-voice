@@ -16,7 +16,12 @@ slower to write and faster to reuse six months out.
 
 - `extensions/plain-voice.ts`: appends the voice rules to the system
   prompt on `before_agent_start`; adds a `/voice` command to check or
-  relax enforcement for one turn.
+  relax enforcement for one turn. When a turn ends on a screen, it also
+  hands the closing reply whole and once to `factory plain --reply`
+  on standard input, in the background and unawaited, with
+  `--pane <agent name>` in a Manager's pane and without one elsewhere.
+  That command knows the plain-words setting and does the rest; a
+  factory that hangs, fails, or is absent delays and shows nothing.
 - `skills/plain-voice/SKILL.md`: the same rules as a loadable skill,
   plus rewrite and gate instructions. Used by the extension and by
   other agents that read skills instead of extensions.
@@ -110,7 +115,8 @@ and points at `skill://plain-voice`, which resolves to this repo's
 
 Hygiene gate scripts stay manual. No hook or extension runs them
 automatically; the agent runs the gate before committing docs or
-sending prose drafts.
+sending prose drafts. The closing-reply handover above is the one
+automatic call the extension makes, and it never runs the gate.
 
 ## Before/after eval
 

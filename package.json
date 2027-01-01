@@ -19,7 +19,7 @@
   },
   "scripts": {
     "lint": "oxlint .",
-    "test": "python3 -m unittest discover -s tests && python3 -m unittest discover -s eval/tests"
+    "test": "node --test --test-concurrency=2 tests/extension.test.mjs && python3 -m unittest discover -s tests && python3 -m unittest discover -s eval/tests"
   },
   "pi": {
     "extensions": [
