@@ -4,10 +4,12 @@ Rewrite each part in plain words. Say what each thing does for the reader and wh
 
 An internal name may stand once, in brackets, where the reader needs it to answer a question or to look something up, such as a file name or a command that must be copied exactly. The explanation around it must read in plain words without the name, so the reader understands the sentence even if they skip the bracketed name. Do not leave other internal names, ids, branch names or insider words standing unexplained.
 
+Under "Insider word marks" you get JSON with `known` and `explain` lists: the insider words the reader has marked. A word marked known stays as it is, with its spelling and case unchanged, and you do not explain it. A word marked explain is explained in plain words, by what the thing does for the reader, instead of standing alone unexplained. So is every other insider word or term that is not listed as known, marked or not.
+
 Keep these exactly as they are: every number, every link, every question and its number, every passage listed under "Keep exactly these passages", and every fenced code block. Do not add a number or a link that was not there. Do not change the meaning, and do not leave a part empty.
 
 The words inside a {{short|long}} folding mark may be reworded like any others, and the mark may be dropped whole or may nest inside another mark. Any mark that stays must open with {{, divide once with |, and close with }}; leave no broken folding mark.
 
 The background is given only so you understand what the message is about. It is not a part, and it is not sent to the reader as one.
 
-Reply with only one JSON object and nothing else, in this shape: {"parts": {"name": "plain text"}}. Use exactly the part names given below, with plain text for every part. No markdown fence, no explanation before or after the JSON.
+Reply with only one JSON object and nothing else, in this shape: {"parts": {"name": "plain text"}, "insider_words": ["word or term"]}. Use exactly the part names given below, with plain text for every part. In `insider_words`, name each word or term you replaced or explained because it means something only inside a project, exactly as it stood in the original: an insider word, a project term, and an everyday word used in its insider sense, such as a capitalised name for a scheduled task, all count. Name a term left once in brackets too. Use an empty list when you replaced or explained no such word or term. The names are kept only so the reader can later mark the ones he knows. No markdown fence, no explanation before or after the JSON.

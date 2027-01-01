@@ -1,10 +1,11 @@
 # pi-plain-voice
 
-Plain artifact voice for Pi. One extension, one skill, and one
-rewording program. The extension injects the voice rules into chat; the
+Plain artifact voice for Pi. One extension, one skill, and two
+programs. The extension injects the voice rules into chat; the
 skill rewrites drafts and checks them with a fast stdlib-only gate; the
 rewording program rewrites a message in plain words with the model
-chosen in its settings file.
+chosen in its settings file; and the words program prints and marks
+the insider words those rewrites replaced.
 
 This package replaces the earlier caveman terse mode. Caveman compressed
 prose by dropping articles and filler. That saved tokens but read as
@@ -32,6 +33,11 @@ slower to write and faster to reuse six months out.
 - `bin/plain-voice-reword`: the program that rewrites a message in plain
   words through pi, using the model chosen in its settings file. Its
   prompt stands beside it in `bin/plain-voice-reword.prompt.txt`.
+- `bin/plain-voice-words`: the program that prints the record of
+  insider words the rewriter counted, and sets each word's mark to
+  known or to be explained. The record itself stands in
+  `bin/plain_voice_record.py`, the one module both programs use to
+  open it.
 
 ## Plain words rewording
 
@@ -116,6 +122,80 @@ chosen model, through pi, with background text included so the model
 understands what the message is about. Choose the model in the settings
 file with that in mind, because the text leaves this Mac for that
 model's provider.
+
+### Insider words
+
+The model also names the insider words and terms it replaced or
+explained, in an `insider_words` list in its reply JSON, exactly as
+they stood in the original. An everyday word used in its insider
+sense counts, so "Run" for a scheduled piece of work is named like
+any project term. The list only feeds the record, so a malformed one
+(not a list, or holding entries that are not strings) counts as
+naming nothing, or only its string entries, rather than costing the
+plain version. Only a rewrite the check accepts (exit 0) reaches
+the record: a refused, failed or ended rewrite, and an unreadable
+input, write nothing.
+
+The program itself checks each named word against the two versions,
+matched whole and with the same capital and small letters as the model
+named it in this rewrite (for a kept count where the model did not name
+it, by the spelling first given, except a word with no replacement
+counted yet, whose stored spelling is still the one he typed for his
+mark, so capitals are ignored; such a word takes the model's spelling
+when it is first counted as replaced), outside link addresses and fenced
+code blocks, which are left out because both must stay exactly as
+written; words in inline code count as standing text, and it counts a
+word at most once in one rewrite. So "Run" counts as replaced while an
+ordinary "run" stays, although "Run" and "run" are one word in the
+record and for marks. A named word that stands in the original and no
+longer in the plain version gains one `reworded`, with the rewrite time
+as `last` and the pieces of original lines that used it as `examples`,
+newest rewrite first and at most three. An example comes from one line:
+the line is divided after a full stop, question mark or exclamation mark
+followed by a space, and the piece that holds the word is the example,
+without the spaces around it, cut to 200 characters with the word inside
+when it is longer. Lines are never joined, so a table gives its one row,
+a bulleted message gives the bullet that used the word, and a paragraph
+wrapped by hand may give part of a sentence; a term split across two
+lines still counts and gives no example. A word already in the record
+that stands in both versions gains one `kept` instead, whether the model
+named it this time or not, as it does when a word marked known was left
+as it was, and a kept count likewise updates `last` and `examples`, so
+`last` is the last counted rewrite, kept or reworded. A named word that
+is not in the original is ignored, and a named word that still stands in
+the plain version and is not in the record yet is not counted as
+reworded and is not added either. Two rewrites that end together are
+counted one after the other in a single transaction, so both reach the
+record.
+
+The record is one SQLite file, `words.sqlite3`, in the same config
+folder as `settings.json`. Only the two programs open it. Before the
+model is asked, the rewriter reads the marks and sends them as an
+`Insider word marks` JSON list holding only the words he marked: a
+word marked known stays as it is, a word marked explain is
+explained, and so is every other insider word not listed as known,
+recorded or not. A record that cannot be used
+ends `bin/plain-voice-words` with exit 1 and nothing on standard
+output, while the rewriter still gives back its plain version and
+simply asks with no marks and records nothing.
+
+```sh
+bin/plain-voice-words                 # print the whole record
+bin/plain-voice-words --know Run      # he knows this word
+bin/plain-voice-words --explain zorblax
+```
+
+With no argument the words program prints `{"words": [...]}` on one JSON
+line, most often reworded first. Each item holds `word`, `reworded`,
+`kept`, `mark` (`known`, `explain` or null, null being treated as
+explain), `last` and `examples`. `--know` and `--explain` set the mark
+whatever the case of the letters in the flag or the word, print that one
+item on its own, and add a word not yet recorded with both counts 0, no
+`last` and no examples. The first spelling of a word is the one kept,
+except that a word held only from a mark takes the model's spelling when
+it is first counted as replaced. Exit 0 is done, 2 is wrong arguments
+and 1 is a record that cannot be used; on 1 and 2 nothing is printed on
+standard output.
 
 ## Install
 

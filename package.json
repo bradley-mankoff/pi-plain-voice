@@ -15,7 +15,8 @@
     "LICENSE"
   ],
   "bin": {
-    "plain-voice-reword": "./bin/plain-voice-reword"
+    "plain-voice-reword": "./bin/plain-voice-reword",
+    "plain-voice-words": "./bin/plain-voice-words"
   },
   "scripts": {
     "lint": "oxlint .",

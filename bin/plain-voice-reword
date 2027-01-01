@@ -23,6 +23,17 @@ The caller sets any time limit and ends the program itself; ending this
 program ends pi too, and the program then exits with 128 plus the
 signal number and prints nothing.
 
+The model also names the insider words and terms it replaced or
+explained. When the check passes (exit 0 only), the words that stand
+in the original and no longer in the plain version are counted in the
+insider-word record beside the settings file, as plain_voice_record.py
+here describes; a refused, failed or ended rewrite writes nothing.
+Marks read from that record before the call reach the model as
+"Insider word marks", so a word he knows stays as it is and another
+word, marked explain or not marked at all, is explained. A record
+that cannot be used does not stop the plain version going back: the
+call is made with no marks and nothing is recorded.
+
 The model and thinking level come from settings.json inside the config
 folder: PI_PLAIN_VOICE_CONFIG_DIR when that variable is set, otherwise
 pi-plain-voice under XDG_CONFIG_HOME or ~/.config. The settings file
@@ -36,12 +47,15 @@ this program and nowhere else.
 """
 
 import json
-import os
 import re
 import signal
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import plain_voice_record
 
 EXIT_OK = 0
 EXIT_BAD_INPUT = 2
@@ -51,8 +65,7 @@ EXIT_MODEL_FAILED = 4
 PROMPT_PATH = Path(__file__).resolve().with_name("plain-voice-reword.prompt.txt")
 
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
-ADDRESS = re.compile(r"https?://[^\s<>\"'`|{}\[\]]+|(?<=]\()[^)\s]+")
-FENCE = re.compile(r"^[ \t]*(```+|~~~+).*?^[ \t]*\1[ \t]*$", re.M | re.S)
+FENCE = plain_voice_record.FENCE
 CODE = re.compile(r"`[^`\n]+`")
 QUESTION = re.compile(r"\bq(\d+)\b", re.I)
 HASH = re.compile(r"(?=.*\d)(?=.*[a-f])[0-9a-f-]{7,}", re.I)
@@ -68,12 +81,7 @@ class BadReply(Exception):
 
 def settings_path():
     """The one settings file for this package on this Mac."""
-    config_dir = os.environ.get("PI_PLAIN_VOICE_CONFIG_DIR")
-    if config_dir:
-        return Path(config_dir) / "settings.json"
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".config"
-    return base / "pi-plain-voice" / "settings.json"
+    return plain_voice_record.config_folder() / "settings.json"
 
 
 def model_choice():
@@ -145,18 +153,21 @@ def read_input(text):
     return parts, background, keep
 
 
-def build_payload(prompt, background, parts, keep):
-    """The prompt file, then the background, passages to keep and parts.
+def build_payload(prompt, background, parts, keep, known=(), explain=()):
+    """The prompt file, the background, passages, marks and parts.
 
     The JSON keeps real characters, so accented letters and emoji
     reach the model as themselves. A lone surrogate (half an emoji,
     cut by a caller) in any of these texts is turned into an escape
     by the encode step in main() before the payload goes to pi.
     """
+    marks = json.dumps({"known": list(known), "explain": list(explain)},
+                       ensure_ascii=False)
     return (
         prompt.rstrip("\n")
         + "\n\nBackground:\n" + background
         + "\n\nKeep exactly these passages:\n" + json.dumps(keep, ensure_ascii=False)
+        + "\n\nInsider word marks:\n" + marks
         + "\n\nParts:\n" + json.dumps(parts, ensure_ascii=False)
         + "\n"
     )
@@ -211,13 +222,19 @@ def pi_reply(stdout):
 
 
 def plain_parts(text, originals):
-    """Plain parts from the model's reply text, or raise BadReply.
+    """(Plain parts, insider words) from the model's reply, or BadReply.
 
     The reply must be one JSON object whose `parts` hold strings and no
-    part name that was not sent. A part name that is missing, or a part
-    that comes back empty, is left for the check, because the check is
-    what refuses it with exit 3. One markdown fence around the JSON is
-    taken off first, because models add it even when asked not to.
+    part name that was not sent. Its `insider_words` names the words and
+    terms it replaced or explained; the list only feeds the word record,
+    so a reply that predates the field, sends it malformed (not a list,
+    or holding entries that are not strings), counts as naming none (or,
+    for a mixed list, only its string entries) rather than costing the
+    plain version.
+    A part name that is missing, or a part that comes back empty, is
+    left for the check, because the check is what refuses it with exit 3.
+    One markdown fence around the JSON is taken off first, because
+    models add it even when asked not to.
     """
     stripped = text.strip()
     if stripped.startswith("```"):
@@ -234,7 +251,11 @@ def plain_parts(text, originals):
         raise BadReply
     if any(not isinstance(value, str) for value in parts.values()):
         raise BadReply
-    return {name: parts[name] for name in originals if name in parts}
+    named = reply.get("insider_words", [])
+    insider_words = ([word for word in named if isinstance(word, str)]
+                     if isinstance(named, list) else [])
+    return ({name: parts[name] for name in originals if name in parts},
+            insider_words)
 
 
 def numbers(text):
@@ -244,12 +265,13 @@ def numbers(text):
 
 def addresses(text):
     """Every link address in text, closing punctuation taken off its end."""
-    return {a.rstrip(".,;:!?)*_~") for a in ADDRESS.findall(text)}
+    return {a.rstrip(".,;:!?)*_~")
+            for a in plain_voice_record.LINK_ADDRESS.findall(text)}
 
 
 def prose(text):
     """The text without fenced code blocks, addresses and inline code."""
-    for pattern in (FENCE, ADDRESS, CODE):
+    for pattern in (FENCE, plain_voice_record.LINK_ADDRESS, CODE):
         text = pattern.sub(" ", text)
     return text
 
@@ -360,7 +382,11 @@ def main():
                      None, model)
         return EXIT_MODEL_FAILED
 
-    payload = build_payload(prompt, background, parts, keep)
+    try:
+        known, explain = plain_voice_record.marked_words()
+    except plain_voice_record.RecordError:
+        known, explain = [], []
+    payload = build_payload(prompt, background, parts, keep, known, explain)
     # A lone surrogate anywhere else in the payload (the background is
     # plain text, not JSON) would fail to encode for pi; show it as an
     # escape instead. Ordinary text is unchanged by this round trip.
@@ -426,7 +452,7 @@ def main():
                      tokens, model)
         return EXIT_MODEL_FAILED
     try:
-        plain = plain_parts(reply_text, parts)
+        plain, insider_words = plain_parts(reply_text, parts)
     except BadReply:
         print_result(parts,
                      "The model gave nothing usable, because its reply was "
@@ -441,6 +467,10 @@ def main():
                      tokens, model)
         return EXIT_REFUSED
 
+    try:
+        plain_voice_record.record_rewrite(parts, plain, insider_words)
+    except plain_voice_record.RecordError:
+        pass
     print_result(plain, "", tokens, model)
     return EXIT_OK
 
