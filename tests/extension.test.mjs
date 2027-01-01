@@ -12,12 +12,13 @@
  * on-half-hang-reply (half a line, then no answer),
  * on-late-close (the line at once, closing only after 12s),
  * on-split-line (the line in two pieces, then a late close),
+ * on-late-write (the line at once, then new files in the test folder),
  * hang-mode (no answer to --mode), fail.
  * All texts are made up.
  */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -87,6 +88,7 @@ Deeper checks: skill plain-voice (AI writing patterns in skills/plain-voice/refe
 
 const STANDIN_FACTORY = `#!/usr/bin/env node
 const fs = require("node:fs");
+const path = require("node:path");
 const PLAIN_BY_ORIGINAL = ${JSON.stringify(PLAIN_BY_ORIGINAL)};
 const PARTLY_BY_ORIGINAL = ${JSON.stringify(PARTLY_BY_ORIGINAL)};
 const PARTLY_REASON = ${JSON.stringify(PARTLY_REASON)};
@@ -182,6 +184,21 @@ process.stdin.on("end", () => {
 	}
 	if (mode === "on-partly") {
 		send({ setting: "on", text: partlyFor(stdin), reason: PARTLY_REASON });
+		return;
+	}
+	if (mode === "on-late-write") {
+		send({ setting: "on", text: plainFor(stdin), reason: "" });
+		if (log) {
+			let written = 0;
+			const timer = setInterval(() => {
+				written += 1;
+				if (written > 500) {
+					clearInterval(timer);
+					return;
+				}
+				fs.writeFileSync(path.join(path.dirname(log), "late-write-" + written + ".txt"), "x\\n");
+			}, 2);
+		}
 		return;
 	}
 	const setting = settingFor(mode);
@@ -299,7 +316,7 @@ function makeHarness(t) {
 	};
 
 	applyEnv({ FAKE_FACTORY_MODE: "record" });
-	t.after(() => {
+	t.after(async () => {
 		for (const key of ENV_KEYS) {
 			delete process.env[key];
 		}
@@ -320,7 +337,32 @@ function makeHarness(t) {
 			}
 		}
 
-		rmSync(dir, { recursive: true, force: true });
+		// Move the folder aside before removing it. A stand-in can still be
+		// writing into the folder after the test ended, and a recursive
+		// removal lists what is there and then fails on its final rmdir
+		// when a file arrived after the list was taken. Retrying removal
+		// at the old path would wait for the writer to stop; moving the
+		// folder first ends the race at once, because a late write then
+		// finds no folder at the old path. The moved folder is removed
+		// with retries, for a write that landed as the folder moved.
+		const removedDir = `${dir}-removed`;
+
+		if (existsSync(dir)) {
+			renameSync(dir, removedDir);
+			const deadline = Date.now() + 10_000;
+
+			while (existsSync(removedDir)) {
+				try {
+					rmSync(removedDir, { recursive: true, force: true });
+				} catch (error) {
+					if (Date.now() >= deadline) {
+						throw error;
+					}
+
+					await delay(50);
+				}
+			}
+		}
 	});
 
 	const readLog = () => {
@@ -1531,4 +1573,14 @@ void test("a stand-in that prints half a line and then hangs is stopped at 10 se
 	}
 
 	assert.equal(pidIsRunning(pid), false, "the pane stopped the hanging stand-in");
+});
+
+/** The stand-in answers at once and then goes on writing new files into the test folder for about a second, as a lagging stand-in writes its log after a test has ended. Cleanup must hold against files added while removal is under way, so the after hook does not fail the test while the stand-in is still writing. */
+void test("a stand-in that goes on writing into the test folder after its answer does not fail cleanup", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-late-write" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
 });
