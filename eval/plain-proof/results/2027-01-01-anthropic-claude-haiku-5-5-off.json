@@ -1,0 +1,473 @@
+{
+  "model": "anthropic/claude-haiku-5-5",
+  "thinking": "off",
+  "judge_model": "openrouter/openai/gpt-6.1-terra",
+  "judge_thinking": "low",
+  "records": [
+    {
+      "id": "notebook-indexer-stopped",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "The zqx-3.7 indexer failed again on this Mac.",
+        "body": "Run k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved."
+      },
+      "plain_parts": {
+        "heading": "The search indexer for the notes app failed again on this Mac.",
+        "body": "A job that saves lessons from finished agent work was stuck for 4 minutes because a map service returned an error (503). A second way of copying the work, which tries again when it fails, has now been added, so nothing is lost and tonight's lessons will be saved."
+      },
+      "original_text": "heading:\nThe zqx-3.7 indexer failed again on this Mac.\n\nbody:\nRun k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved.",
+      "plain_text": "heading:\nThe search indexer for the notes app failed again on this Mac.\n\nbody:\nA job that saves lessons from finished agent work was stuck for 4 minutes because a map service returned an error (503). A second way of copying the work, which tries again when it fails, has now been added, so nothing is lost and tonight's lessons will be saved.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.284,
+      "tokens": {
+        "input": 2025,
+        "output": 153
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 3,
+      "internal_after": 1,
+      "facts_total": 6,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [
+        "The work whose lessons are saved is narrowed from finished work to finished agent work."
+      ],
+      "added": [
+        "The indexer is a search indexer for a notes app.",
+        "The finished work is agent work.",
+        "The second route has been added."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "zqx-3.7",
+        "k7",
+        "Map service"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "cache-warmer-finished",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran."
+      },
+      "plain_parts": {
+        "body": "The overnight job that fills the app's quick-answer store finished its run. It loaded 12,000 recent answers into the store before the morning rush began, and the share of lookups answered straight from the store is back at 98%. No reader experienced a delay while the job ran."
+      },
+      "original_text": "body:\nThe bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran.",
+      "plain_text": "body:\nThe overnight job that fills the app's quick-answer store finished its run. It loaded 12,000 recent answers into the store before the morning rush began, and the share of lookups answered straight from the store is back at 98%. No reader experienced a delay while the job ran.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.527,
+      "tokens": {
+        "input": 1993,
+        "output": 124
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 5,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [
+        "The 12,000 entries are described as recent answers, narrowing what was preloaded."
+      ],
+      "added": [
+        "The store belongs to an app.",
+        "The preloaded entries were recent answers."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "bq-2"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "startup-crash-fixed",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "Version 2.4.1 is out for the early group.",
+        "body": "The fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "plain_parts": {
+        "heading": "Version 2.4.1 is out for the early testing group.",
+        "body": "The fix is in the branch named atlas/fix-481. Version 2.4.1 no longer shuts itself down right after it opens for the 300 people in the early testing group. The problem happened when the app found an empty list saved from an earlier session. The first screen now handles that empty list correctly. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "original_text": "heading:\nVersion 2.4.1 is out for the early group.\n\nbody:\nThe fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1.",
+      "plain_text": "heading:\nVersion 2.4.1 is out for the early testing group.\n\nbody:\nThe fix is in the branch named atlas/fix-481. Version 2.4.1 no longer shuts itself down right after it opens for the 300 people in the early testing group. The problem happened when the app found an empty list saved from an earlier session. The first screen now handles that empty list correctly. The release notes are at https://example.com/releases/2.4.1.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.353,
+      "tokens": {
+        "input": 2019,
+        "output": 173
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [
+        "The cause is narrowed to an empty list saved from an earlier session."
+      ],
+      "added": [
+        "atlas/fix-481 is a branch.",
+        "The empty list was saved from an earlier session."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "atlas/fix-481"
+      ],
+      "unclear_after": [
+        "atlas/fix-481"
+      ],
+      "errors": []
+    },
+    {
+      "id": "search-caught-up",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "Search is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00."
+      },
+      "plain_parts": {
+        "body": "Search is up to date again. The job that refreshes the search index on a schedule caught up one section of the index, called shard-9 (the section of the index that holds part of the documents), after that section had fallen 2 hours behind. All 48,000 documents can now be found in search, and tonight's refresh begins from a clean starting point at 03:00."
+      },
+      "original_text": "body:\nSearch is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00.",
+      "plain_text": "body:\nSearch is up to date again. The job that refreshes the search index on a schedule caught up one section of the index, called shard-9 (the section of the index that holds part of the documents), after that section had fallen 2 hours behind. All 48,000 documents can now be found in search, and tonight's refresh begins from a clean starting point at 03:00.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.874,
+      "tokens": {
+        "input": 1976,
+        "output": 142
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 2,
+      "internal_after": 1,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "shard-9"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "mail-queue-checked",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "plain_parts": {
+        "body": "The mail queue is empty now. The outgoing mail relay [smtp-relay-q] held 212 messages for 3 minutes while it got its connections ready. All 212 were then sent again and delivered, and none was lost. You can check the queue yourself with this command:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "original_text": "body:\nThe mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "plain_text": "body:\nThe mail queue is empty now. The outgoing mail relay [smtp-relay-q] held 212 messages for 3 minutes while it got its connections ready. All 212 were then sent again and delivered, and none was lost. You can check the queue yourself with this command:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.537,
+      "tokens": {
+        "input": 2012,
+        "output": 154
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 3,
+      "internal_after": 2,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "smtp-relay-q",
+        "queuectl"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "choose-the-weekly-report",
+      "kind": "question",
+      "original_parts": {
+        "body": "The weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export."
+      },
+      "plain_parts": {
+        "body": "Two existing jobs can each send your weekly summary, but on different days. The first is the weekly-digest job, which can send your summary on Friday morning. The second is the kpi-export job, which can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, sent by the weekly-digest job.\n\nQuestion 2: Monday morning, sent by the kpi-export job."
+      },
+      "original_text": "body:\nThe weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export.",
+      "plain_text": "body:\nTwo existing jobs can each send your weekly summary, but on different days. The first is the weekly-digest job, which can send your summary on Friday morning. The second is the kpi-export job, which can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, sent by the weekly-digest job.\n\nQuestion 2: Monday morning, sent by the kpi-export job.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.635,
+      "tokens": {
+        "input": 1996,
+        "output": 170
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 4,
+      "internal_after": 4,
+      "facts_total": 3,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "Both jobs already exist.",
+        "The summary is weekly.",
+        "The kpi-export is a job."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "weekly-digest",
+        "kpi-export"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "approve-old-file-archive",
+      "kind": "question",
+      "original_parts": {
+        "body": "Should the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs."
+      },
+      "plain_parts": {
+        "body": "Should we move files older than 7 years into cheaper cold storage during a yearly cleanup? About 40,000 files would be moved. They would still be readable again within 1 day, and nothing would be deleted. You have 90 days to object before the first cleanup runs."
+      },
+      "original_text": "body:\nShould the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs.",
+      "plain_text": "body:\nShould we move files older than 7 years into cheaper cold storage during a yearly cleanup? About 40,000 files would be moved. They would still be readable again within 1 day, and nothing would be deleted. You have 90 days to object before the first cleanup runs.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.508,
+      "tokens": {
+        "input": 1989,
+        "output": 125
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 2,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The cold storage is cheaper.",
+        "The cleanup happens yearly."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "rs-4"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "book-the-workshop-room",
+      "kind": "question",
+      "original_parts": {
+        "body": "The roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "plain_parts": {
+        "body": "The booking system reserved Room 4 for Thursday at 14:00. However, the projector in that room, which is the part called px-2, is still being repaired and will not be ready in time. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "original_text": "body:\nThe roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "plain_text": "body:\nThe booking system reserved Room 4 for Thursday at 14:00. However, the projector in that room, which is the part called px-2, is still being repaired and will not be ready in time. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.678,
+      "tokens": {
+        "input": 2001,
+        "output": 130
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 2,
+      "internal_after": 1,
+      "facts_total": 4,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [
+        "The plain version says the projector itself, rather than its panel, is being repaired."
+      ],
+      "added": [
+        "The projector itself is called px-2."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "roomcast-bridge"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "photo-storage-plan",
+      "kind": "plan",
+      "original_parts": {
+        "heading": "Plan: move photos to the photo-bucket px-9 in 3 steps.",
+        "body": "Step 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "plain_parts": {
+        "heading": "Plan: move photos to the new photo storage bucket px-9 in 3 steps.",
+        "body": "Step 1 on Monday: a copying job (named m-12 in the project) copies 900,000 photos into the new bucket px-9, and the old copies stay where they are. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted, but only if every check has passed. If any check fails, the move stops and the photos stay where they are."
+      },
+      "original_text": "heading:\nPlan: move photos to the photo-bucket px-9 in 3 steps.\n\nbody:\nStep 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are.",
+      "plain_text": "heading:\nPlan: move photos to the new photo storage bucket px-9 in 3 steps.\n\nbody:\nStep 1 on Monday: a copying job (named m-12 in the project) copies 900,000 photos into the new bucket px-9, and the old copies stay where they are. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted, but only if every check has passed. If any check fails, the move stops and the photos stay where they are.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 2.522,
+      "tokens": {
+        "input": 2071,
+        "output": 203
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 3,
+      "internal_after": 3,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "ship-version-3-question",
+      "kind": "release-question",
+      "original_parts": {
+        "body": "Version 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?"
+      },
+      "plain_parts": {
+        "body": "Version 3.2.0 is ready to be sent out on the scheduled release track called r-18. The new feature, switched on by a setting named lantern, would first reach only 5% of accounts, and if something goes wrong, turning it back off takes 10 minutes. Should we send it out on Thursday, or wait until the setting has been tested on 2 internal accounts for a week?"
+      },
+      "original_text": "body:\nVersion 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?",
+      "plain_text": "body:\nVersion 3.2.0 is ready to be sent out on the scheduled release track called r-18. The new feature, switched on by a setting named lantern, would first reach only 5% of accounts, and if something goes wrong, turning it back off takes 10 minutes. Should we send it out on Thursday, or wait until the setting has been tested on 2 internal accounts for a week?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.854,
+      "tokens": {
+        "input": 2005,
+        "output": 168
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 2,
+      "internal_after": 2,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "r-18",
+        "lantern"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "new-search-live-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "The new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February."
+      },
+      "plain_parts": {
+        "body": "The new version of the search index, which is the part that finds things when you search, is now running for all 1,200 teams, starting Monday. Searches now return results in under 1 second. Searches you saved earlier still work. The old version of the search index will be turned off on 15 February."
+      },
+      "original_text": "body:\nThe new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February.",
+      "plain_text": "body:\nThe new version of the search index, which is the part that finds things when you search, is now running for all 1,200 teams, starting Monday. Searches now return results in under 1 second. Searches you saved earlier still work. The old version of the search index will be turned off on 15 February.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.637,
+      "tokens": {
+        "input": 1975,
+        "output": 112
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 1,
+      "internal_after": 0,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "price-change-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "From 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew."
+      },
+      "plain_parts": {
+        "body": "Starting 1 February, the Team plan will cost $15 a month instead of $12. The billing system will show this change on your next invoice. If you are on a yearly plan, you keep paying $12 until that plan renews."
+      },
+      "original_text": "body:\nFrom 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew.",
+      "plain_text": "body:\nStarting 1 February, the Team plan will cost $15 a month instead of $12. The billing system will show this change on your next invoice. If you are on a yearly plan, you keep paying $12 until that plan renews.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 1.611,
+      "tokens": {
+        "input": 1982,
+        "output": 97
+      },
+      "model_returned": "anthropic/claude-haiku-5-5",
+      "internal_before": 1,
+      "internal_after": 0,
+      "facts_total": 3,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "bm-3"
+      ],
+      "unclear_after": [],
+      "errors": []
+    }
+  ],
+  "summary": {
+    "messages": 12,
+    "internal_before": 26,
+    "internal_after": 16,
+    "internal_after_measured": 12,
+    "facts_total": 53,
+    "facts_kept": 49,
+    "facts_measured": 12,
+    "unclear_before": 15,
+    "unclear_before_measured": 12,
+    "unclear_after": 1,
+    "unclear_after_measured": 12,
+    "median_seconds": 1.766,
+    "slowest_seconds": 2.527,
+    "over_8_seconds": 0,
+    "tokens_input": 24044,
+    "tokens_output": 1751,
+    "tokens_measured": 12,
+    "refused": 0,
+    "failed": 0
+  },
+  "verdict": {
+    "unclear_before_total": 15,
+    "unclear_after_total": 1,
+    "fewer_unclear": true,
+    "unclear_measured": true,
+    "every_fact_kept": false,
+    "over_8_seconds": 0,
+    "missing": []
+  },
+  "date": "2027-01-01",
+  "prompt_path": "bin/plain-voice-reword.prompt.txt",
+  "messages_path": "eval/plain-proof/messages.json"
+}

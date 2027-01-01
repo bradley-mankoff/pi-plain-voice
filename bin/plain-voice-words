@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Print and mark the insider words a rewriter replaced.
+
+No argument prints one JSON object, {"words": [...]}, most often
+reworded first. Each item holds `word`, `reworded`, `kept`, `mark`
+(`known`, `explain` or null, null being treated as explain), `last`
+(the last rewrite time, or null) and `examples` (up to three pieces
+of lines from originals, newest first).
+
+`--know <word>` and `--explain <word>` (the flag and the word in any
+case) set the word's mark and print that one item. A word not yet
+recorded is added with both counts 0.
+
+Exit 0: done. Exit 2: wrong arguments, nothing on standard output.
+Exit 1: the record cannot be used, nothing on standard output. The
+record is `words.sqlite3`
+in the config folder the rewriter uses for `settings.json`; see
+plain_voice_record.py beside this program.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import plain_voice_record
+
+USAGE = "Usage: plain-voice-words [--know <word> | --explain <word>]"
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        if not args:
+            print(json.dumps({"words": plain_voice_record.list_words()},
+                             ensure_ascii=False))
+            return 0
+        if (len(args) == 2 and args[0].lower() in ("--know", "--explain")
+                and args[1].strip()):
+            mark = "known" if args[0].lower() == "--know" else "explain"
+            item = plain_voice_record.set_mark(args[1].strip(), mark)
+            print(json.dumps(item, ensure_ascii=False))
+            return 0
+    except plain_voice_record.RecordError as exc:
+        print("The insider words record cannot be used: %s" % exc,
+              file=sys.stderr)
+        return 1
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
