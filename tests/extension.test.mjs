@@ -423,7 +423,12 @@ function replyCalls(calls) {
 	return calls.filter((call) => call.argv[0] === "plain" && call.argv[1] === "--reply" && !call.argv.includes("--kept"));
 }
 
-/** Waits until the drawn text of one reply is one expected value, as a redraw after the factory answers would show it. */
+/**
+ * Waits for streaming text to be held back, drawing it again and again
+ * as pi draws streaming text again and again. For a completed reply this
+ * would supply redraws pi never makes, so completed replies are waited
+ * for with drawnWhenRedrawn below instead.
+ */
 async function waitForDrawn(harness, text, expected, timeout = 4000, drawOptions = {}) {
 	const deadline = Date.now() + timeout;
 	let drawn = harness.drawnText(text, drawOptions);
@@ -442,11 +447,11 @@ async function waitForDrawn(harness, text, expected, timeout = 4000, drawOptions
 }
 
 /**
- * Draws one text once, as pi draws a restored reply straight after
- * session_start, and then draws it again only when the fake terminal
- * has been invalidated since the last draw, as pi redraws only when
- * the extension asks it to. Polling the transformer instead would
- * supply the redraws pi never makes and hide a missing requestRedraw.
+ * Draws one text once, as pi draws it, and then draws it again only when
+ * the fake terminal has been invalidated since the last draw, as pi
+ * redraws a completed reply only when the extension asks it to. Polling
+ * the transformer instead would supply the redraws pi never makes and
+ * hide a missing requestRedraw.
  */
 async function drawnWhenRedrawn(harness, text, expected, timeout = 4000, drawOptions = {}) {
 	let drawn = harness.drawnText(text, drawOptions);
@@ -467,6 +472,19 @@ async function drawnWhenRedrawn(harness, text, expected, timeout = 4000, drawOpt
 	}
 
 	return drawn;
+}
+
+/**
+ * Starts a message and waits until the setting is known to be on, as pi
+ * draws streaming text while the setting answer lands. A completed reply
+ * is then handed over with the setting already known, as a real message
+ * that streamed for a while is handed over, so the redraw after its
+ * answer is the one that draws its plain version.
+ */
+async function settingOn(harness) {
+	const ctx = harness.ctx();
+	await harness.handlers.get("message_start")({ type: "message_start", message: assistant([{ type: "text", text: "Checking now." }]) }, ctx);
+	assert.equal(await waitForDrawn(harness, "Checking now.", "", 4000, { isStreaming: true }), "");
 }
 
 /** Whether a process id is still running, as far as signalling it with signal 0 can tell. */
@@ -805,8 +823,8 @@ void test("with the layer on, a closing reply shows Writing the plain version, t
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	assert.equal(await waitForDrawn(harness, REPLY, "", 4000, { isStreaming: true }), "");
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
-	const drawn = await waitForDrawn(harness, REPLY, PLAIN_REPLY, 4000);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
+	const drawn = await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY, 4000);
 	assert.equal(drawn, PLAIN_REPLY);
 	const calls = await waitForReplyCalls(harness, 1);
 	assert.equal(calls[0].stdin, REPLY);
@@ -815,24 +833,30 @@ void test("with the layer on, a closing reply shows Writing the plain version, t
 void test("with the layer on, a failed rewrite draws the original with Not reworded and the reason", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-failed" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
-	const drawn = await waitForDrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the model gave nothing`);
+	const drawn = await drawnWhenRedrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the model gave nothing`);
 	assert.equal(drawn, `${REPLY}\n\nNot reworded: the model gave nothing`);
 });
 
 void test("with the layer on, a malformed answer draws the original with Not reworded and the reason", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-garbage" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
-	const drawn = await waitForDrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the plain version could not be written`);
+	const drawn = await drawnWhenRedrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the plain version could not be written`);
 	assert.equal(drawn, `${REPLY}\n\nNot reworded: the plain version could not be written`);
 });
 
 void test("with the layer on, a command that fails draws the original with Not reworded and the reason", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-command-fails" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
-	const drawn = await waitForDrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the plain version could not be written`);
+	const drawn = await drawnWhenRedrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the plain version could not be written`);
 	assert.equal(drawn, `${REPLY}\n\nNot reworded: the plain version could not be written`);
 });
 
@@ -840,26 +864,14 @@ void test("with the layer on, a command that gives no answer within 10 seconds d
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-hang-reply" });
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
 	await harness.delay(9000);
 	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
-	const deadline = Date.now() + 4000;
-	let drawn = harness.drawnText(REPLY);
-
-	while (Date.now() < deadline) {
-		drawn = harness.drawnText(REPLY);
-
-		if (drawn.startsWith(REPLY) && drawn.includes("Not reworded")) {
-			break;
-		}
-
-		await harness.delay(100);
-	}
-
-	assert.equal(drawn, `${REPLY}\n\nNot reworded: the plain version was not written in time`);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, `${REPLY}\n\nNot reworded: the plain version was not written in time`), `${REPLY}\n\nNot reworded: the plain version was not written in time`);
 });
 
 for (const setting of ["record", "off"]) {
@@ -877,6 +889,7 @@ void test("a closing reply split across text parts is drawn as one plain version
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 
 	const message = assistant([
 		{ type: "text", text: "First part of the answer. " },
@@ -886,9 +899,9 @@ void test("a closing reply split across text parts is drawn as one plain version
 
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, "First part of the answer.", "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, "First part of the answer.", "Writing the plain version"), "Writing the plain version");
 	assert.equal(harness.drawnText("Second part follows."), "");
-	assert.equal(await waitForDrawn(harness, "First part of the answer.", PLAIN_REPLY_SPLIT), PLAIN_REPLY_SPLIT);
+	assert.equal(await drawnWhenRedrawn(harness, "First part of the answer.", PLAIN_REPLY_SPLIT), PLAIN_REPLY_SPLIT);
 	assert.equal(harness.drawnText("First part of the answer."), PLAIN_REPLY_SPLIT);
 	assert.equal(harness.drawnText("Second part follows."), "");
 });
@@ -897,10 +910,11 @@ void test("/voice original draws every reworded reply as its original, and again
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
 	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
-	assert.equal(await waitForDrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
-	assert.equal(await waitForDrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
 	const voice = harness.commands.get("voice");
 	assert.ok(voice);
 	const ctx = harness.ctx();
@@ -920,8 +934,10 @@ void test("/voice original draws every reworded reply as its original, and again
 void test("stretchtext marks in a plain version still fold", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_MARKS }])]);
-	assert.equal(await waitForDrawn(harness, REPLY_MARKS, PLAIN_REPLY_MARKS), PLAIN_REPLY_MARKS);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_MARKS, PLAIN_REPLY_MARKS), PLAIN_REPLY_MARKS);
 	// A stand-in for the stretchtext transformer, registered after this one as pi applies them in order:
 	// a closed stretch folds to its short form, so the plain version's own short form must be what shows.
 	harness.transformers.push((markdown) => markdown.replaceAll(/\{\{([^|]+)\|[^}]+\}\}/g, "$1"));
@@ -950,6 +966,8 @@ for (const setting of ["record", "on"]) {
 		const harness = makeHarness(t);
 		harness.applyEnv({ FAKE_FACTORY_MODE: setting });
 
+		await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+
 		const messages = [
 			assistant([{ type: "text", text: REPLY }]),
 			{ role: "user", content: "What about the backup copy?" },
@@ -966,8 +984,8 @@ for (const setting of ["record", "on"]) {
 			assert.equal(Buffer.compare(Buffer.from(harness.drawnText(REPLY), "utf8"), Buffer.from(REPLY, "utf8")), 0);
 			assert.equal(Buffer.compare(Buffer.from(harness.drawnText(REPLY_2), "utf8"), Buffer.from(REPLY_2, "utf8")), 0);
 		} else {
-			assert.equal(await waitForDrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
-			assert.equal(await waitForDrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
+			assert.equal(await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY), PLAIN_REPLY);
+			assert.equal(await drawnWhenRedrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
 		}
 	});
 }
@@ -977,11 +995,12 @@ void test("a reply changed by an earlier transformer still shows the waiting lin
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	harness.transformers.unshift(linksLike);
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: LINKS_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, LINKS_REPLY, "Writing the plain version"), "Writing the plain version");
-	assert.equal(await waitForDrawn(harness, LINKS_REPLY, PLAIN_LINKS_REPLY), PLAIN_LINKS_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, LINKS_REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, LINKS_REPLY, PLAIN_LINKS_REPLY), PLAIN_LINKS_REPLY);
 	const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
 	assert.deepEqual(kept, []);
 });
@@ -991,16 +1010,18 @@ void test("a reply with a mermaid block changed by the earlier mermaid transform
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	harness.transformers.unshift(mermaidLike);
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: MERMAID_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, MERMAID_REPLY, "Writing the plain version"), "Writing the plain version");
-	assert.equal(await waitForDrawn(harness, MERMAID_REPLY, PLAIN_MERMAID_REPLY), PLAIN_MERMAID_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, MERMAID_REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, MERMAID_REPLY, PLAIN_MERMAID_REPLY), PLAIN_MERMAID_REPLY);
 });
 
 void test("two closing replies with the same words under record are each handed over once, and a switch counts for the next", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "record" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
 	let calls = await waitForReplyCalls(harness, 2);
@@ -1008,13 +1029,30 @@ void test("two closing replies with the same words under record are each handed 
 	assert.equal(harness.drawnText(DONE_REPLY), DONE_REPLY);
 	// Switched on part-way: the next reply with the same words is handed over
 	// again and drawn plain, and the earlier ones with its words share that
-	// version, wherever they stand.
+	// version, wherever they stand. The setting answer lands while this
+	// message streams, before it ends, as it does for a real message;
+	// handed over at once, the reply's own answer could overtake it and
+	// the waiting line would never stand.
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
-	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
+	const ctx = harness.ctx();
+	const third = assistant([{ type: "text", text: DONE_REPLY }]);
+	// A setting ask from the record turns may still be in flight and be
+	// the one a start shares, answering record; asking again at a later
+	// start, as the next message would, starts the on ask.
+	let streamed = harness.drawnText(DONE_REPLY, { isStreaming: true });
+	const startDeadline = Date.now() + 4000;
+
+	while (streamed !== "" && Date.now() < startDeadline) {
+		await harness.handlers.get("message_start")({ type: "message_start", message: third }, ctx);
+		streamed = await waitForDrawn(harness, DONE_REPLY, "", 250, { isStreaming: true });
+	}
+
+	assert.equal(streamed, "");
+	await harness.handlers.get("message_end")({ type: "message_end", message: third }, ctx);
 	calls = await waitForReplyCalls(harness, 3);
 	assert.equal(calls.length, 3);
-	assert.equal(harness.drawnText(DONE_REPLY), "Writing the plain version");
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
 });
@@ -1022,20 +1060,24 @@ void test("two closing replies with the same words under record are each handed 
 void test("a reply that repeats an earlier one live is handed over again, and the plain version already there stands until the new answer", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
 	const calls = await waitForReplyCalls(harness, 2);
 	assert.equal(calls.length, 2);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
 });
 
 void test("a progress line with the same words as a closing reply is drawn like it, the accepted limit of finding replies by their words", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const progress = assistant([
 		{ type: "text", text: TESTS_PASS },
@@ -1044,14 +1086,15 @@ void test("a progress line with the same words as a closing reply is drawn like 
 
 	await runTurn(harness, [progress, assistant([{ type: "text", text: TESTS_PASS }])]);
 	await waitForReplyCalls(harness, 1);
-	await harness.delay(300);
-	assert.equal(harness.drawnText(TESTS_PASS), PLAIN_TESTS_PASS);
+	assert.equal(await drawnWhenRedrawn(harness, TESTS_PASS, PLAIN_TESTS_PASS), PLAIN_TESTS_PASS);
 	assert.equal(harness.drawnText(TESTS_PASS), PLAIN_TESTS_PASS);
 });
 
 void test("a split reply that was not reworded keeps its parts and carries the mark on the last part", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-failed" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const message = assistant([
 		{ type: "text", text: "First part of the answer. " },
@@ -1061,18 +1104,7 @@ void test("a split reply that was not reworded keeps its parts and carries the m
 
 	await runTurn(harness, [message]);
 	const second = "Second part follows.";
-	const deadline = Date.now() + 4000;
-	let drawn = harness.drawnText(second);
-
-	while (Date.now() < deadline) {
-		drawn = harness.drawnText(second);
-
-		if (drawn.includes("Not reworded")) {
-			break;
-		}
-
-		await harness.delay(25);
-	}
+	const drawn = await drawnWhenRedrawn(harness, second, "Second part follows.\n\nNot reworded: the model gave nothing");
 
 	assert.equal(harness.drawnText("First part of the answer."), "First part of the answer.");
 	assert.equal(drawn, "Second part follows.\n\nNot reworded: the model gave nothing");
@@ -1116,11 +1148,12 @@ void test("a mermaid reply in a tilde fence still shows its plain version", asyn
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	harness.transformers.unshift(mermaidLike);
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: MERMAID_TILDE_REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, MERMAID_TILDE_REPLY, "Writing the plain version"), "Writing the plain version");
-	assert.equal(await waitForDrawn(harness, MERMAID_TILDE_REPLY, PLAIN_MERMAID_TILDE_REPLY), PLAIN_MERMAID_TILDE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, MERMAID_TILDE_REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, MERMAID_TILDE_REPLY, PLAIN_MERMAID_TILDE_REPLY), PLAIN_MERMAID_TILDE_REPLY);
 });
 
 void test("after a restart, a new reply with the same words as an earlier one stays plain on every draw", async (t) => {
@@ -1129,8 +1162,9 @@ void test("after a restart, a new reply with the same words as an earlier one st
 	harness.setSessionEntries([{ id: "entry-1", type: "message", message: assistant([{ type: "text", text: NOTHING_REPLY }]) }]);
 	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
 	assert.equal(harness.drawnText(NOTHING_REPLY), NOTHING_REPLY);
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: NOTHING_REPLY }])]);
-	assert.equal(await waitForDrawn(harness, NOTHING_REPLY, PLAIN_NOTHING_REPLY), PLAIN_NOTHING_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, NOTHING_REPLY, PLAIN_NOTHING_REPLY), PLAIN_NOTHING_REPLY);
 	assert.equal(harness.drawnText(NOTHING_REPLY), PLAIN_NOTHING_REPLY);
 	assert.equal(harness.drawnText(NOTHING_REPLY), PLAIN_NOTHING_REPLY);
 	// Equal words share one version, so the earlier reply stands plain too.
@@ -1208,10 +1242,11 @@ for (const [label, original, plain] of CHANGED_REPLIES) {
 		harness.transformers.unshift(mermaidLike, linksLike);
 		const ctx = harness.ctx();
 		const message = assistant([{ type: "text", text: original }]);
+		await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 		await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 		await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-		assert.equal(await waitForDrawn(harness, original, "Writing the plain version"), "Writing the plain version");
-		assert.equal(await waitForDrawn(harness, original, plain), plain);
+		assert.equal(await drawnWhenRedrawn(harness, original, "Writing the plain version"), "Writing the plain version");
+		assert.equal(await drawnWhenRedrawn(harness, original, plain), plain);
 		assert.deepEqual(harness.readLog().filter((call) => call.argv.includes("--kept")), []);
 	});
 
@@ -1233,8 +1268,10 @@ for (const [label, original, plain] of CHANGED_REPLIES) {
 void test("a third reply with the same words before the second answer keeps the plain version already there", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slower" });
 	await runTurn(harness, [assistant([{ type: "text", text: DONE_REPLY }])]);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
@@ -1242,7 +1279,7 @@ void test("a third reply with the same words before the second answer keeps the 
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_DONE_REPLY);
 	const calls = await waitForReplyCalls(harness, 3);
 	assert.equal(calls.length, 3);
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_DONE_REPLY), PLAIN_DONE_REPLY);
 });
 
 void test("after a restart, an earlier reply on another branch of the session is in the table and drawn plain", async (t) => {
@@ -1262,9 +1299,11 @@ void test("after a restart, an earlier reply on another branch of the session is
 void test("/voice original keeps the Not reworded mark on a reply that could not be reworded", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-failed" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
 	const marked = `${REPLY}\n\nNot reworded: the model gave nothing`;
-	assert.equal(await waitForDrawn(harness, REPLY, marked), marked);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, marked), marked);
 	const voice = harness.commands.get("voice");
 	assert.ok(voice);
 	await voice.handler("original", harness.ctx());
@@ -1276,6 +1315,8 @@ void test("/voice original keeps the Not reworded mark on a reply that could not
 void test("a reply whose first part is a diagram alone draws its plain version in its first part with a key", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const reply = assistant([
 		{ type: "text", text: DIAGRAM_FIRST_PART },
@@ -1284,13 +1325,15 @@ void test("a reply whose first part is a diagram alone draws its plain version i
 	]);
 
 	await runTurn(harness, [reply]);
-	assert.equal(await waitForDrawn(harness, "Nothing was lost.", PLAIN_DIAGRAM_FIRST_REPLY), PLAIN_DIAGRAM_FIRST_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, "Nothing was lost.", PLAIN_DIAGRAM_FIRST_REPLY), PLAIN_DIAGRAM_FIRST_REPLY);
 	assert.equal(harness.drawnText(DIAGRAM_FIRST_PART), DIAGRAM_FIRST_PART);
 });
 
 void test("a two-part reply sent again after failing draws the plain version only, with no stale mark under it", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-failed" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const reply = assistant([
 		{ type: "text", text: "All is checked." },
@@ -1300,10 +1343,10 @@ void test("a two-part reply sent again after failing draws the plain version onl
 
 	await runTurn(harness, [reply]);
 	const marked = "Nothing waits on you.\n\nNot reworded: the model gave nothing";
-	assert.equal(await waitForDrawn(harness, "Nothing waits on you.", marked), marked);
+	assert.equal(await drawnWhenRedrawn(harness, "Nothing waits on you.", marked), marked);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
 	await runTurn(harness, [reply]);
-	assert.equal(await waitForDrawn(harness, "All is checked.", PLAIN_TWOPART_REPLY), PLAIN_TWOPART_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, "All is checked.", PLAIN_TWOPART_REPLY), PLAIN_TWOPART_REPLY);
 	assert.equal(harness.drawnText("Nothing waits on you."), "");
 	assert.equal(harness.drawnText("All is checked."), PLAIN_TWOPART_REPLY);
 });
@@ -1311,6 +1354,8 @@ void test("a two-part reply sent again after failing draws the plain version onl
 void test("a two-part reply sent again after being reworded, then failing, draws both parts with the mark on the last", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const reply = assistant([
 		{ type: "text", text: "All is checked." },
@@ -1319,18 +1364,20 @@ void test("a two-part reply sent again after being reworded, then failing, draws
 	]);
 
 	await runTurn(harness, [reply]);
-	assert.equal(await waitForDrawn(harness, "All is checked.", PLAIN_TWOPART_REPLY), PLAIN_TWOPART_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, "All is checked.", PLAIN_TWOPART_REPLY), PLAIN_TWOPART_REPLY);
 	assert.equal(harness.drawnText("Nothing waits on you."), "");
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-failed" });
 	await runTurn(harness, [reply]);
 	const marked = "Nothing waits on you.\n\nNot reworded: the model gave nothing";
-	assert.equal(await waitForDrawn(harness, "Nothing waits on you.", marked), marked);
+	assert.equal(await drawnWhenRedrawn(harness, "Nothing waits on you.", marked), marked);
 	assert.equal(harness.drawnText("All is checked."), "All is checked.");
 });
 
 void test("a reply whose two parts have the same words draws its plain version, not nothing", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const reply = assistant([
 		{ type: "text", text: DONE_REPLY },
@@ -1339,22 +1386,26 @@ void test("a reply whose two parts have the same words draws its plain version, 
 	]);
 
 	await runTurn(harness, [reply]);
-	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_EQUAL_PARTS_REPLY), PLAIN_EQUAL_PARTS_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, DONE_REPLY, PLAIN_EQUAL_PARTS_REPLY), PLAIN_EQUAL_PARTS_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_EQUAL_PARTS_REPLY);
 });
 
 void test("with the layer on, a partly reworded reply of one text part is drawn as its mix with Partly reworded and the reason, and no original beside it", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
 	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, drawn), drawn);
 	assert.equal(harness.drawnText(REPLY_2), drawn);
 });
 
 void test("with the layer on, a partly reworded reply of two text parts is drawn as its mix with Partly reworded and the reason in its first part, and its second part gives way to it", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 
 	const reply = assistant([
 		{ type: "text", text: "All is checked." },
@@ -1364,7 +1415,7 @@ void test("with the layer on, a partly reworded reply of two text parts is drawn
 
 	await runTurn(harness, [reply]);
 	const drawn = `${MIX_TWOPART_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, "All is checked.", drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, "All is checked.", drawn), drawn);
 	assert.equal(harness.drawnText("All is checked."), drawn);
 	assert.equal(harness.drawnText("Nothing waits on you."), "");
 });
@@ -1372,17 +1423,21 @@ void test("with the layer on, a partly reworded reply of two text parts is drawn
 void test("with the layer on, an answer with no text and a filled reason draws the original with Not reworded and the reason", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-null-failed" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
 	const drawn = `${REPLY}\n\nNot reworded: the model gave nothing`;
-	assert.equal(await waitForDrawn(harness, REPLY, drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, drawn), drawn);
 });
 
 void test("/voice original draws a partly reworded reply as its original with As the agent wrote it, and again as its mix with its line", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
 	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, drawn), drawn);
 	const voice = harness.commands.get("voice");
 	assert.ok(voice);
 	await voice.handler("original", harness.ctx());
@@ -1407,22 +1462,26 @@ void test("after a restart, a kept partly reworded reply is drawn as its mix wit
 void test("when the same words come again after a partly reworded reply, the mix gives way to the waiting line", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
 	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, drawn), drawn);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
 	assert.equal(harness.drawnText(REPLY_2), "Writing the plain version");
-	assert.equal(await waitForDrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
 });
 
 void test("an answer printed at once is drawn well before 10 seconds while its factory closes only after 12 seconds, still running then and ending by itself", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-late-close" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	await settingOn(harness);
 	const started = Date.now();
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
 	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
-	assert.equal(await waitForDrawn(harness, REPLY_2, drawn, 4000), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY_2, drawn, 4000), drawn);
 	assert.ok(Date.now() - started < 9000, "the answer was drawn well before the 10 seconds were over");
 	const pid = await waitForStandinPid(harness);
 	assert.ok(pid > 0, "the stand-in wrote its process id");
@@ -1441,8 +1500,9 @@ void test("an answer printed at once is drawn well before 10 seconds while its f
 void test("a line that arrives in two pieces is taken whole, while the factory is still running after it", async (t) => {
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-split-line" });
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
 	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
-	assert.equal(await waitForDrawn(harness, REPLY, PLAIN_REPLY, 3000), PLAIN_REPLY);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, PLAIN_REPLY, 3000), PLAIN_REPLY);
 	const pid = await waitForStandinPid(harness);
 	assert.ok(pid > 0, "the stand-in wrote its process id");
 	assert.equal(pidIsRunning(pid), true, "the stand-in was still running when the whole line was drawn");
@@ -1452,17 +1512,18 @@ void test("a stand-in that prints half a line and then hangs is stopped at 10 se
 	const harness = makeHarness(t);
 	harness.applyEnv({ FAKE_FACTORY_MODE: "on-half-hang-reply" });
 	const ctx = harness.ctx();
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, ctx);
 	const message = assistant([{ type: "text", text: REPLY }]);
 	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
 	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
-	assert.equal(await waitForDrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, "Writing the plain version"), "Writing the plain version");
 	const pid = await waitForStandinPid(harness);
 	assert.ok(pid > 0, "the stand-in wrote its process id");
 	await harness.delay(9000);
 	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
 	assert.equal(pidIsRunning(pid), true, "the stand-in was still hanging before the pane stopped it");
 	const drawn = `${REPLY}\n\nNot reworded: the plain version was not written in time`;
-	assert.equal(await waitForDrawn(harness, REPLY, drawn, 4000), drawn);
+	assert.equal(await drawnWhenRedrawn(harness, REPLY, drawn, 4000), drawn);
 	const deadline = Date.now() + 3000;
 
 	while (pidIsRunning(pid) && Date.now() < deadline) {
