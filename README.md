@@ -26,21 +26,32 @@ slower to write and faster to reuse six months out.
   on standard input, with `--pane <agent name>` in a Manager's pane
   and without one elsewhere, and the line `Writing the plain version`
   stands in its place until the answer is there. Then the plain
-  version only is drawn, without a key being pressed. A message that
+  version only is drawn, without a key being pressed. Where only
+  part of a reply could be reworded, that mix is drawn in the
+  place of the whole reply, with a `Partly reworded:` line and
+  the reason below it; where the answer's text is the original
+  again or no text at all, the original is drawn with
+  `Not reworded:` and the reason, as a failed rewrite is. A message that
   ends in a tool call is a progress line and stands as written once
   complete. With the layer on `record` or `off`, each finished reply
   is still handed over whole and once, so the trial records unseen,
   and every reply is drawn exactly as written. A rewrite that failed,
   a failing command, or a command that gives no answer within
   10 seconds draws the original with `Not reworded` and the reason,
-  but only where the layer is on. Under `record` or `off` a hanging
+  but only where the layer is on. The answer is taken as soon as
+  the first complete line that is a valid answer has arrived,
+  and the command is left to end by itself, so a command that
+  prints its line and then takes seconds to close does not hold
+  the reply up, and what it does afterwards changes nothing.
+  Under `record` or `off` a hanging
   reply ask is ended after 10 seconds and shows nothing new; the one
   wait a slow factory can still cause is the mode ask made before a
   message begins, which gives up waiting and lets the message begin
   with its text drawn as written.
-  `/voice original` draws every reworded reply of the pane as its
-  original, each ending with the line `As the agent wrote it`, and
-  the same command again draws the plain versions.
+  `/voice original` draws every reworded reply of the pane, a
+  partly reworded one included, as its original, each ending with
+  the line `As the agent wrote it`, and the same command again
+  draws the plain versions and the mixes.
   A drawn text finds its version in one table, from its key to its
   version, by its words alone, so equal words share one version
   wherever they stand, and a progress line with a closing reply's

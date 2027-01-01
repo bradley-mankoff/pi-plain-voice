@@ -5,8 +5,12 @@
  * the setting its mode names, `plain --reply` with a plain version or a
  * reason, and `plain --reply --kept` from kept versions only. Modes:
  * record, off, on, on-slow (a reply after 500ms), on-slower (after
- * 2s), on-failed (a reason), on-command-fails (an exit), on-garbage
- * (an answer in no agreed shape), on-hang-reply and hang (no answer),
+ * 2s), on-failed (a reason), on-null-failed (no text and a reason),
+ * on-partly (a mix and a reason), on-command-fails (an exit),
+ * on-garbage (an answer in no agreed shape), on-hang-reply and hang
+ * (no answer), on-half-hang-reply (half a line, then no answer),
+ * on-late-close (the line at once, closing only after 12s),
+ * on-split-line (the line in two pieces, then a late close),
  * hang-mode (no answer to --mode), fail.
  * All texts are made up.
  */
@@ -61,6 +65,10 @@ const EQUAL_PARTS_REPLY = "Done.Done.";
 const PLAIN_EQUAL_PARTS_REPLY = "All finished. All finished.";
 const NOTHING_REPLY = "Nothing waits on you.";
 const PLAIN_NOTHING_REPLY = "Nothing is waiting on you.";
+const MIX_REPLY = "A second copy kept the lessons safe while the indexer was down, and retries will replay the missing hours tonight.";
+const MIX_TWOPART_REPLY = "Everything is checked. Nothing waits on you.";
+const PARTLY_REASON = "part of the reply was already in plain words";
+const PARTLY_BY_ORIGINAL = { [REPLY_2]: MIX_REPLY, [TWOPART_REPLY]: MIX_TWOPART_REPLY };
 const PLAIN_BY_ORIGINAL = { [REPLY]: PLAIN_REPLY, [REPLY_2]: PLAIN_REPLY_2, [REPLY_MARKS]: PLAIN_REPLY_MARKS, [REPLY_SPLIT]: PLAIN_REPLY_SPLIT, [LINKS_REPLY]: PLAIN_LINKS_REPLY, [MERMAID_REPLY]: PLAIN_MERMAID_REPLY, [DONE_REPLY]: PLAIN_DONE_REPLY, [TESTS_PASS]: PLAIN_TESTS_PASS, [MERMAID_TILDE_REPLY]: PLAIN_MERMAID_TILDE_REPLY, [MERMAID_CAPS_REPLY]: PLAIN_MERMAID_CAPS_REPLY, [MERMAID_SPACE_REPLY]: PLAIN_MERMAID_SPACE_REPLY, [MERMAID_TWO_REPLY]: PLAIN_MERMAID_TWO_REPLY, [LINKS_MERMAID_REPLY]: PLAIN_LINKS_MERMAID_REPLY, [MERMAID_TITLE_REPLY]: PLAIN_MERMAID_TITLE_REPLY, [TWOPART_REPLY]: PLAIN_TWOPART_REPLY, [EQUAL_PARTS_REPLY]: PLAIN_EQUAL_PARTS_REPLY, [DIAGRAM_FIRST_REPLY]: PLAIN_DIAGRAM_FIRST_REPLY, [NOTHING_REPLY]: PLAIN_NOTHING_REPLY };
 
 const BASELINE_VOICE = `Plain artifact voice: write for a stranger opening this cold.
@@ -79,6 +87,8 @@ Deeper checks: skill plain-voice (AI writing patterns in skills/plain-voice/refe
 const STANDIN_FACTORY = `#!/usr/bin/env node
 const fs = require("node:fs");
 const PLAIN_BY_ORIGINAL = ${JSON.stringify(PLAIN_BY_ORIGINAL)};
+const PARTLY_BY_ORIGINAL = ${JSON.stringify(PARTLY_BY_ORIGINAL)};
+const PARTLY_REASON = ${JSON.stringify(PARTLY_REASON)};
 let stdin = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => { stdin += chunk; });
@@ -91,6 +101,7 @@ process.stdin.on("end", () => {
 	const mode = process.env.FAKE_FACTORY_MODE || "record";
 	const settingFor = (value) => (value.startsWith("on") ? "on" : value === "record" || value === "off" ? value : "record");
 	const plainFor = (text) => (Object.prototype.hasOwnProperty.call(PLAIN_BY_ORIGINAL, text) ? PLAIN_BY_ORIGINAL[text] : text);
+	const partlyFor = (text) => (Object.prototype.hasOwnProperty.call(PARTLY_BY_ORIGINAL, text) ? PARTLY_BY_ORIGINAL[text] : text);
 	const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 	if (mode === "hang-mode" && argv[1] === "--mode") {
 		if (process.env.FAKE_FACTORY_PID) {
@@ -105,7 +116,37 @@ process.stdin.on("end", () => {
 	}
 	if (argv.includes("--kept")) {
 		const setting = settingFor(mode);
-		send({ setting, text: setting === "on" ? (stdin === "Nothing waits on you." ? stdin : plainFor(stdin)) : null, reason: "" });
+		if (mode === "on-partly" && setting === "on") {
+			send({ setting, text: partlyFor(stdin), reason: PARTLY_REASON });
+		} else {
+			send({ setting, text: setting === "on" ? (stdin === "Nothing waits on you." ? stdin : plainFor(stdin)) : null, reason: "" });
+		}
+		return;
+	}
+	if (mode === "on-half-hang-reply") {
+		if (process.env.FAKE_FACTORY_PID) {
+			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
+		}
+		process.stdout.write('{"setting":"on","text":"half a plain version');
+		setTimeout(() => {}, 30000);
+		return;
+	}
+	if (mode === "on-late-close") {
+		if (process.env.FAKE_FACTORY_PID) {
+			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
+		}
+		send({ setting: "on", text: partlyFor(stdin), reason: PARTLY_REASON });
+		setTimeout(() => { process.exit(9); }, 12000);
+		return;
+	}
+	if (mode === "on-split-line") {
+		if (process.env.FAKE_FACTORY_PID) {
+			fs.writeFileSync(process.env.FAKE_FACTORY_PID, String(process.pid));
+		}
+		const line = JSON.stringify({ setting: "on", text: plainFor(stdin), reason: "" }) + String.fromCharCode(10);
+		const cut = Math.floor(line.length / 2);
+		process.stdout.write(line.slice(0, cut));
+		setTimeout(() => { process.stdout.write(line.slice(cut)); setTimeout(() => {}, 4000); }, 300);
 		return;
 	}
 	if (mode === "hang" || mode === "on-hang-reply") {
@@ -125,6 +166,14 @@ process.stdin.on("end", () => {
 	}
 	if (mode === "on-failed") {
 		send({ setting: "on", text: stdin, reason: "the model gave nothing" });
+		return;
+	}
+	if (mode === "on-null-failed") {
+		send({ setting: "on", text: null, reason: "the model gave nothing" });
+		return;
+	}
+	if (mode === "on-partly") {
+		send({ setting: "on", text: partlyFor(stdin), reason: PARTLY_REASON });
 		return;
 	}
 	const setting = settingFor(mode);
@@ -308,7 +357,7 @@ function makeHarness(t) {
 		branchEntries = entries;
 	};
 
-	return { ctx, delay, drawnText, emptyDir, handlers, notifies, readLog, applyEnv, waitForLog, commands, transformers, setSessionEntries, setBranchEntries, readRedraws: () => redraws };
+	return { ctx, delay, drawnText, emptyDir, handlers, notifies, readLog, applyEnv, waitForLog, commands, transformers, setSessionEntries, setBranchEntries, pidFile, readRedraws: () => redraws };
 }
 
 /** One assistant message as pi reports it. */
@@ -382,6 +431,36 @@ async function waitForDrawn(harness, text, expected, timeout = 4000, drawOptions
 	}
 
 	return drawn;
+}
+
+/** Whether a process id is still running, as far as signalling it with signal 0 can tell. */
+function pidIsRunning(pid) {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Waits until the stand-in using the pid file has written its process id there. */
+async function waitForStandinPid(harness, timeout = 4000) {
+	const deadline = Date.now() + timeout;
+
+	while (Date.now() < deadline) {
+		if (existsSync(harness.pidFile)) {
+			const pid = Number(readFileSync(harness.pidFile, "utf8").trim());
+
+			if (pid > 0) {
+				return pid;
+			}
+		}
+
+		await harness.delay(25);
+	}
+
+	return Number.NaN;
 }
 
 /** Waits until the stand-in has been asked to reword a given number of replies. */
@@ -1175,4 +1254,133 @@ void test("a reply whose two parts have the same words draws its plain version, 
 	await runTurn(harness, [reply]);
 	assert.equal(await waitForDrawn(harness, DONE_REPLY, PLAIN_EQUAL_PARTS_REPLY), PLAIN_EQUAL_PARTS_REPLY);
 	assert.equal(harness.drawnText(DONE_REPLY), PLAIN_EQUAL_PARTS_REPLY);
+});
+
+void test("with the layer on, a partly reworded reply of one text part is drawn as its mix with Partly reworded and the reason, and no original beside it", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
+	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.equal(harness.drawnText(REPLY_2), drawn);
+});
+
+void test("with the layer on, a partly reworded reply of two text parts is drawn as its mix with Partly reworded and the reason in its first part, and its second part gives way to it", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+
+	const reply = assistant([
+		{ type: "text", text: "All is checked." },
+		{ type: "thinking", thinking: "Work out the last words." },
+		{ type: "text", text: "Nothing waits on you." },
+	]);
+
+	await runTurn(harness, [reply]);
+	const drawn = `${MIX_TWOPART_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, "All is checked.", drawn), drawn);
+	assert.equal(harness.drawnText("All is checked."), drawn);
+	assert.equal(harness.drawnText("Nothing waits on you."), "");
+});
+
+void test("with the layer on, an answer with no text and a filled reason draws the original with Not reworded and the reason", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-null-failed" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
+	const drawn = `${REPLY}\n\nNot reworded: the model gave nothing`;
+	assert.equal(await waitForDrawn(harness, REPLY, drawn), drawn);
+});
+
+void test("/voice original draws a partly reworded reply as its original with As the agent wrote it, and again as its mix with its line", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
+	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	const voice = harness.commands.get("voice");
+	assert.ok(voice);
+	await voice.handler("original", harness.ctx());
+	assert.equal(harness.drawnText(REPLY_2), `${REPLY_2}\n\nAs the agent wrote it`);
+	await voice.handler("original", harness.ctx());
+	assert.equal(harness.drawnText(REPLY_2), drawn);
+});
+
+void test("after a restart, a kept partly reworded reply is drawn as its mix with its Partly reworded line", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	harness.setSessionEntries([{ id: "entry-1", type: "message", message: assistant([{ type: "text", text: REPLY_2 }]) }]);
+	await harness.handlers.get("session_start")({ type: "session_start", reason: "startup" }, harness.ctx());
+	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	assert.deepEqual(replyCalls(harness.readLog()), []);
+	const kept = harness.readLog().filter((call) => call.argv.includes("--kept"));
+	assert.equal(kept.length, 1);
+	assert.equal(kept[0].stdin, REPLY_2);
+});
+
+void test("when the same words come again after a partly reworded reply, the mix gives way to the waiting line", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-partly" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
+	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, REPLY_2, drawn), drawn);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-slow" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
+	assert.equal(harness.drawnText(REPLY_2), "Writing the plain version");
+	assert.equal(await waitForDrawn(harness, REPLY_2, PLAIN_REPLY_2), PLAIN_REPLY_2);
+});
+
+void test("an answer printed at once is drawn well before 10 seconds while its factory closes only after 12 seconds, still running then and ending by itself", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-late-close" });
+	const started = Date.now();
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY_2 }])]);
+	const drawn = `${MIX_REPLY}\n\nPartly reworded: ${PARTLY_REASON}`;
+	assert.equal(await waitForDrawn(harness, REPLY_2, drawn, 4000), drawn);
+	assert.ok(Date.now() - started < 9000, "the answer was drawn well before the 10 seconds were over");
+	const pid = await waitForStandinPid(harness);
+	assert.ok(pid > 0, "the stand-in wrote its process id");
+	assert.equal(pidIsRunning(pid), true, "the stand-in was still running when its answer was drawn");
+	const deadline = started + 16_000;
+
+	while (pidIsRunning(pid) && Date.now() < deadline) {
+		await harness.delay(100);
+	}
+
+	assert.equal(pidIsRunning(pid), false, "the stand-in ended by itself");
+	assert.ok(Date.now() - started >= 11_000, "the stand-in was not ended by the pane at its 10 seconds");
+	assert.equal(harness.drawnText(REPLY_2), drawn, "what the factory did after its line changed nothing");
+});
+
+void test("a line that arrives in two pieces is taken whole, while the factory is still running after it", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-split-line" });
+	await runTurn(harness, [assistant([{ type: "text", text: REPLY }])]);
+	assert.equal(await waitForDrawn(harness, REPLY, PLAIN_REPLY, 3000), PLAIN_REPLY);
+	const pid = await waitForStandinPid(harness);
+	assert.ok(pid > 0, "the stand-in wrote its process id");
+	assert.equal(pidIsRunning(pid), true, "the stand-in was still running when the whole line was drawn");
+});
+
+void test("a stand-in that prints half a line and then hangs is stopped at 10 seconds with the original drawn", async (t) => {
+	const harness = makeHarness(t);
+	harness.applyEnv({ FAKE_FACTORY_MODE: "on-half-hang-reply" });
+	const ctx = harness.ctx();
+	const message = assistant([{ type: "text", text: REPLY }]);
+	await harness.handlers.get("message_start")({ type: "message_start", message }, ctx);
+	await harness.handlers.get("message_end")({ type: "message_end", message }, ctx);
+	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
+	const pid = await waitForStandinPid(harness);
+	assert.ok(pid > 0, "the stand-in wrote its process id");
+	await harness.delay(9000);
+	assert.equal(harness.drawnText(REPLY), "Writing the plain version");
+	assert.equal(pidIsRunning(pid), true, "the stand-in was still hanging before the pane stopped it");
+	const drawn = `${REPLY}\n\nNot reworded: the plain version was not written in time`;
+	assert.equal(await waitForDrawn(harness, REPLY, drawn, 4000), drawn);
+	const deadline = Date.now() + 3000;
+
+	while (pidIsRunning(pid) && Date.now() < deadline) {
+		await harness.delay(100);
+	}
+
+	assert.equal(pidIsRunning(pid), false, "the pane stopped the hanging stand-in");
 });

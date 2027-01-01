@@ -18,15 +18,24 @@
  * message finishes without a tool call, the whole reply goes to
  * `factory plain --reply` and a short line, "Writing the plain
  * version", stands in its place until the answer is there, then the
- * plain version only. A reply that ends in a tool call is a progress
- * line and stands as written. With the layer recording or off, replies
- * are still handed over whole and once (the trial records unseen) and
+ * plain version only. Where only part of a reply could be reworded,
+ * the factory answers with that mix and a reason: the mix is drawn in
+ * the place of the whole reply with a "Partly reworded" line and the
+ * reason below it, and only a text that is the original again, or no
+ * text at all, draws the original marked "Not reworded" with the
+ * reason. A reply that ends in a tool call is a progress line and
+ * stands as written. With the layer recording or off, replies are
+ * still handed over whole and once (the trial records unseen) and
  * are drawn exactly as written. A rewrite that failed, or a command
  * that gives no answer within 10 seconds, draws the original marked
- * "Not reworded" with the reason. `/voice original` switches the
- * pane's reworded replies to their originals, each ending with the
- * line "As the agent wrote it", and the same command again switches
- * back. After a restart, earlier closing replies are put into the
+ * "Not reworded" with the reason. An answer is taken as soon as its
+ * first complete line has arrived and the command is left to end by
+ * itself, because the factory prints its line well before it closes;
+ * what it does afterwards, its exit included, changes nothing.
+ * `/voice original` switches the pane's reworded replies, mixes
+ * included, to their originals, each ending with the line "As the
+ * agent wrote it", and the same command again switches back.
+ * After a restart, earlier closing replies are put into the
  * table from the session's own messages whatever the setting is, and
  * with the layer on a kept version is looked up the first time such a
  * reply is drawn, in the words the session holds, so nothing is
@@ -47,6 +56,7 @@
  * with an empty key, such as a diagram alone, stands as written.
  */
 import { spawn } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 
 import type { AgentEndEvent, ExtensionAPI, MarkdownTransformContext } from "@earendil-works/pi-coding-agent";
 
@@ -101,17 +111,17 @@ interface ReplyEntry {
 	state: "pending" | "done";
 	/** The setting the answer came back under, or the one known when the ask began. */
 	setting: PlainSetting | null;
-	/** The whole reply to draw when reworded, or null where the original stands. */
+	/** The whole reply to draw when reworded or partly reworded, or null where the original stands. */
 	plain: string | null;
-	/** Why the reply was not reworded, in words the person can read; empty when it was, or nothing is shown new. */
+	/** Why the reply, or part of it, was not reworded, in words the person can read; empty when it was, or nothing is shown new. */
 	reason: string;
 	/** The ask in flight, so a drawn text asks only once and a restart can wait for kept versions. */
 	promise: Promise<void> | null;
 	/**
 	 * The plain version already there when the same words are handed
 	 * over again. It stays on screen until the new answer comes; a
-	 * failed or missing earlier version leaves this null, and the
-	 * waiting line stands instead.
+	 * failed, partly reworded or missing earlier version leaves this
+	 * null, and the waiting line stands instead.
 	 */
 	previousPlain: string | null;
 }
@@ -121,6 +131,13 @@ interface FactoryRun {
 	stdout: string;
 	code: number | null;
 	timedOut: boolean;
+	/**
+	 * True when stdout holds the first complete line that was a valid
+	 * answer, taken before the command closed. The code is then null,
+	 * because what the command does afterwards changes nothing, and the
+	 * command is left running to end by itself.
+	 */
+	tookLine: boolean;
 }
 
 /** The factory command's answer to one reply, as the agreed form states it. */
@@ -281,10 +298,15 @@ function parseFactoryResult(stdout: string): FactoryResult | null {
 }
 
 /**
- * Runs the factory command with one input and waits for its answer, ending
- * the whole process group when it gives no answer within the time allowed.
- * A missing or failing command gives null. The caller decides what an
- * unanswered command means for what is drawn.
+ * Runs the factory command with one input and waits for its answer. The
+ * first complete line, ended by a line break, that is a valid answer is
+ * taken at once and the command is left running to end by itself, because
+ * the factory prints its line well before it closes and what it does
+ * afterwards, its exit included, changes nothing. An answer with no line
+ * break at its end is taken when the command closes with exit 0, as
+ * before. When no complete valid line has come within the time allowed,
+ * the whole process group is ended. A missing command gives null. The
+ * caller decides what an unanswered command means for what is drawn.
  */
 function runFactory(args: Array<string>, input: string, timeoutMs: number): Promise<FactoryRun | null> {
 	return new Promise((resolve) => {
@@ -299,8 +321,10 @@ function runFactory(args: Array<string>, input: string, timeoutMs: number): Prom
 		}
 
 		let stdout = "";
+		let scannedTo = 0;
 		let settled = false;
 		let timedOut = false;
+		const decoder = new StringDecoder("utf8");
 
 		const timer = setTimeout(() => {
 			timedOut = true;
@@ -316,7 +340,7 @@ function runFactory(args: Array<string>, input: string, timeoutMs: number): Prom
 			}
 
 			// Settle here rather than on close: a process left behind in the group holding the output open must not hold the pane.
-			finish({ stdout, code: null, timedOut: true });
+			finish({ stdout, code: null, timedOut: true, tookLine: false });
 		}, timeoutMs);
 
 		const finish = (run: FactoryRun | null): void => {
@@ -333,14 +357,42 @@ function runFactory(args: Array<string>, input: string, timeoutMs: number): Prom
 			finish(null);
 		});
 		child.stdout?.on("data", (chunk: Buffer) => {
+			// After the answer is taken, later output changes nothing; the
+			// handler still drains the pipe, so the command is left to end
+			// by itself even if it writes more.
+			if (settled) {
+				return;
+			}
+
 			// Only the one-line answer is read; a command that streams without ending is cut off here, and at the timeout.
 			if (stdout.length < 1_000_000) {
-				stdout += chunk.toString("utf8");
+				stdout += decoder.write(chunk);
+			}
+
+			let lineEnd = stdout.indexOf("\n", scannedTo);
+
+			while (lineEnd !== -1) {
+				const line = stdout.slice(scannedTo, lineEnd);
+				scannedTo = lineEnd + 1;
+
+				if (parseFactoryResult(line) !== null) {
+					finish({ stdout: line, code: null, timedOut: false, tookLine: true });
+
+					return;
+				}
+
+				lineEnd = stdout.indexOf("\n", scannedTo);
 			}
 		});
 		child.stdin?.on("error", () => {});
 		child.on("close", (code) => {
-			finish({ stdout, code, timedOut });
+			const rest = decoder.end();
+
+			if (stdout.length < 1_000_000) {
+				stdout += rest;
+			}
+
+			finish({ stdout, code, timedOut, tookLine: false });
 		});
 		child.stdin?.end(input);
 	});
@@ -423,7 +475,7 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 			try {
 				const run = await runFactory(["plain", "--mode"], "", MODE_TIMEOUT_MS);
 
-				if (run !== null && run.code === 0 && !run.timedOut) {
+				if (run !== null && !run.timedOut && (run.tookLine || run.code === 0)) {
 					const parsed = parseFactoryResult(run.stdout);
 
 					if (parsed !== null) {
@@ -458,7 +510,7 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 
 	/** Settles one entry from the factory's answer and redraws, so the plain version takes its place without a key. */
 	const answerEntry = (entry: ReplyEntry, run: FactoryRun | null): void => {
-		if (run === null || run.code !== 0 || run.timedOut) {
+		if (run === null || run.timedOut || (!run.tookLine && run.code !== 0)) {
 			failEntry(entry, run?.timedOut ?? false);
 
 			return;
@@ -582,6 +634,8 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 	// recording or off stand as written; a closing reply under on
 	// stands as the short line until its plain version is there, then
 	// as that version only, its later text parts giving way to it. A
+	// partly reworded reply stands the same way, as its mix in its
+	// first part's place with its Partly reworded line below it. A
 	// reply that was not reworded, or whose plain version is the
 	// original again, stands part by part as written, with any mark
 	// after its last part. A text with no key in the table, or an
@@ -615,13 +669,31 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 			startAsk(entry);
 		}
 
+		// A filled reason alone does not say the text is the original: only
+		// comparing the two does, so a mix (a different text with a reason)
+		// is drawn as a reworded reply, and anything else is not reworded.
+		const mixText =
+			entry.state === "done" &&
+			entry.setting === "on" &&
+			entry.reason !== "" &&
+			entry.plain !== null &&
+			entry.plain !== entry.original
+				? entry.plain
+				: null;
+
+		const isMix = mixText !== null;
+
 		const plainNow =
-			entry.state === "pending" ? entry.previousPlain : entry.reason === "" && entry.setting === "on" ? entry.plain : null;
+			entry.state === "pending"
+				? entry.previousPlain
+				: entry.setting === "on" && (entry.reason === "" || isMix)
+					? entry.plain
+					: null;
 
 		const hasPlain = plainNow !== null && plainNow !== entry.original;
 
 		if (showOriginal) {
-			if (entry.state === "done" && entry.setting === "on" && entry.reason !== "") {
+			if (entry.state === "done" && entry.setting === "on" && entry.reason !== "" && !isMix) {
 				return last ? `${markdown}\n\nNot reworded: ${entry.reason}` : markdown;
 			}
 
@@ -645,6 +717,10 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 		}
 
 		if (entry.reason !== "") {
+			if (mixText !== null) {
+				return first ? `${mixText}\n\nPartly reworded: ${entry.reason}` : "";
+			}
+
 			return last ? `${markdown}\n\nNot reworded: ${entry.reason}` : markdown;
 		}
 
