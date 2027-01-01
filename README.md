@@ -38,6 +38,11 @@ slower to write and faster to reuse six months out.
   known or to be explained. The record itself stands in
   `bin/plain_voice_record.py`, the one module both programs use to
   open it.
+- `eval/plain_proof.py`: the before/after proof for the rewording
+  program. It rewords the made-up messages in
+  `eval/plain-proof/messages.json` with the real rewriter and a model
+  named on its command line, and writes the report described under
+  Plain words proof below.
 
 ## Plain words rewording
 
@@ -269,6 +274,50 @@ raw outputs as the JSON file beside it. Hidden `.cache-<...>` and
 `.setups-<...>` folders beside them hold resume state and stay out of git.
 The eval calls models, so it stays
 out of FACTORY_CHECK; committed reports are the evidence.
+
+## Plain words proof
+
+`eval/plain_proof.py` shows whether rewording makes agents' messages
+easier to follow without changing what they say, for one named model
+at a time. It rewords the 12 made-up messages in
+eval/plain-proof/messages.json (closing replies, questions, a plan, a
+release question, and news; no real project or conversation) with
+`bin/plain-voice-reword`, writing the command-line model and thinking
+level into a temporary settings file for the run. For the original and
+the plain version it reports the internal names left (counted by the
+program against the names each message lists: the full name with its
+noun and the bare id itself, so an id left alone in brackets counts,
+with one occurrence of a name and its id counted once), the listed
+facts kept
+(judged by a model), and the phrases a reader model that knows nothing
+could not follow (each version judged in a fresh call, with no tools,
+skills, or context files). It also reports the median and slowest
+rewrite seconds, the tokens, and how many rewrites were refused or
+failed. The report's verdict for the model says whether fewer phrases
+were unclear after than before, whether every listed fact was kept,
+and how many rewrites took longer than 8 seconds; a measurement that
+could not be made is named and never counted as good. Plain versions
+that lost a fact, changed a meaning, added a fact, or say the same
+content twice are listed with their originals, and the report ends
+with the rewording prompt verbatim. Rerun it after a change to that
+prompt or to the model:
+
+```sh
+python3 eval/plain_proof.py --model muse-sdk/muse-ember-1.1 --thinking off \
+    --extension ~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription
+python3 eval/plain_proof.py --model openrouter/openai/gpt-6.1-terra --thinking low
+```
+
+One judge model judges both runs, so the reports are comparable: GPT
+Terra 6.1 on low thinking by default, including for the Muse run,
+because a model marking its own rewrites missed changed meanings
+another judge found (`--judge-model`, `--judge-thinking`, and
+`--judge-extension` override it). Reports land in
+eval/plain-proof/results/ as one Markdown file with the raw JSON beside
+it. The proof calls models, so it stays out of FACTORY_CHECK; the
+committed reports are the evidence. Model outputs vary between runs, so
+a refusal, a lost fact, or a repeated content in one run is counted and
+listed, not hidden.
 
 ## License
 

@@ -1,0 +1,491 @@
+{
+  "model": "muse-sdk/muse-ember-1.1",
+  "thinking": "off",
+  "judge_model": "openrouter/openai/gpt-6.1-terra",
+  "judge_thinking": "low",
+  "records": [
+    {
+      "id": "notebook-indexer-stopped",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "The zqx-3.7 indexer failed again on this Mac.",
+        "body": "Run k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved."
+      },
+      "plain_parts": {
+        "heading": "The program that makes this computer's searchable list of lessons from finished work failed again [zqx-3.7].",
+        "body": "A run that saves lessons from finished work [k7] was blocked for 4 minutes because the service that connects this computer to work happening elsewhere [Map service] returned 503. A second way now copies the work and tries again when needed, so nothing is lost and tonight's lessons will be saved."
+      },
+      "original_text": "heading:\nThe zqx-3.7 indexer failed again on this Mac.\n\nbody:\nRun k7, which saves lessons from finished work, was blocked for 4 minutes because the Map service returned 503. A second route now copies the work with retries, so nothing is lost and tonight's lessons will be saved.",
+      "plain_text": "heading:\nThe program that makes this computer's searchable list of lessons from finished work failed again [zqx-3.7].\n\nbody:\nA run that saves lessons from finished work [k7] was blocked for 4 minutes because the service that connects this computer to work happening elsewhere [Map service] returned 503. A second way now copies the work and tries again when needed, so nothing is lost and tonight's lessons will be saved.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.91,
+      "tokens": {
+        "input": 1786,
+        "output": 376
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 3,
+      "internal_after": 3,
+      "facts_total": 6,
+      "facts_kept": 6,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The indexer makes a searchable list of lessons from finished work.",
+        "The Map service connects this computer to work happening elsewhere."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "zqx-3.7 indexer",
+        "k7",
+        "Map service"
+      ],
+      "unclear_after": [
+        "zqx-3.7",
+        "k7",
+        "503"
+      ],
+      "errors": []
+    },
+    {
+      "id": "cache-warmer-finished",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran."
+      },
+      "plain_parts": {
+        "body": "The job that runs overnight to prepare answers in advance has finished: 12,000 answers were loaded into the fast store before the morning rush, and 98% of lookups now find their answer there right away. No reader saw a delay while it ran."
+      },
+      "original_text": "body:\nThe bq-2 cache warmer finished its overnight pass: 12,000 entries were preloaded into the quick-look store before the morning rush, and the store's hit rate is back at 98%. No reader saw a delay while it ran.",
+      "plain_text": "body:\nThe job that runs overnight to prepare answers in advance has finished: 12,000 answers were loaded into the fast store before the morning rush, and 98% of lookups now find their answer there right away. No reader saw a delay while it ran.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.339,
+      "tokens": {
+        "input": 1765,
+        "output": 290
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 5,
+      "facts_kept": 4,
+      "lost": [
+        "the store's hit rate is back at 98%"
+      ],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "bq-2"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "startup-crash-fixed",
+      "kind": "closing-reply",
+      "original_parts": {
+        "heading": "Version 2.4.1 is out for the early group.",
+        "body": "The fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "plain_parts": {
+        "heading": "Version 2.4.1 is ready for the people trying it before everyone else.",
+        "body": "The fix is ready [atlas/fix-481]: version 2.4.1 no longer closes when opened for the 300 people trying it before everyone else. The cause was a saved list with nothing in it from an earlier time the app was used, and the first screen shown when the app opens now copes with that. The release notes are at https://example.com/releases/2.4.1."
+      },
+      "original_text": "heading:\nVersion 2.4.1 is out for the early group.\n\nbody:\nThe fix is in atlas/fix-481: version 2.4.1 no longer closes on open for the 300 people in the early group. The cause was an empty saved list, which the first screen now handles. The release notes are at https://example.com/releases/2.4.1.",
+      "plain_text": "heading:\nVersion 2.4.1 is ready for the people trying it before everyone else.\n\nbody:\nThe fix is ready [atlas/fix-481]: version 2.4.1 no longer closes when opened for the 300 people trying it before everyone else. The cause was a saved list with nothing in it from an earlier time the app was used, and the first screen shown when the app opens now copes with that. The release notes are at https://example.com/releases/2.4.1.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.204,
+      "tokens": {
+        "input": 1794,
+        "output": 414
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The saved list was from an earlier time the app was used."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "atlas/fix-481"
+      ],
+      "unclear_after": [
+        "atlas/fix-481"
+      ],
+      "errors": []
+    },
+    {
+      "id": "search-caught-up",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "Search is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00."
+      },
+      "plain_parts": {
+        "body": "Search results now include the newest documents again. The scheduled nightly job that rebuilds the search index has finished catching up on one part of the index that had fallen 2 hours behind, so all 48,000 documents can be found, and tonight's run starting at 03:00 will begin with nothing left over from earlier delays."
+      },
+      "original_text": "body:\nSearch is current again. The reindex cron caught up shard-9 after 2 hours behind, so all 48,000 documents are findable, and tonight's run starts from a clean slate at 03:00.",
+      "plain_text": "body:\nSearch results now include the newest documents again. The scheduled nightly job that rebuilds the search index has finished catching up on one part of the index that had fallen 2 hours behind, so all 48,000 documents can be found, and tonight's run starting at 03:00 will begin with nothing left over from earlier delays.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.597,
+      "tokens": {
+        "input": 1757,
+        "output": 197
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 2,
+      "internal_after": 0,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The reindexing job runs nightly."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "shard-9"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "mail-queue-checked",
+      "kind": "closing-reply",
+      "original_parts": {
+        "body": "The mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "plain_parts": {
+        "body": "The mail queue is empty. The outgoing mail queue [smtp-relay-q] held 212 messages for 3 minutes while it prepared its connections; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```"
+      },
+      "original_text": "body:\nThe mail queue is empty. smtp-relay-q held 212 messages for 3 minutes while its connection pool warmed up; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "plain_text": "body:\nThe mail queue is empty. The outgoing mail queue [smtp-relay-q] held 212 messages for 3 minutes while it prepared its connections; all 212 were retried and delivered, and none was lost. You can check the queue yourself:\n\n```\nqueuectl status smtp-relay-q\n```",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.036,
+      "tokens": {
+        "input": 1768,
+        "output": 336
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 3,
+      "internal_after": 2,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "smtp-relay-q",
+        "queuectl"
+      ],
+      "unclear_after": [
+        "smtp-relay-q",
+        "queuectl"
+      ],
+      "errors": []
+    },
+    {
+      "id": "choose-the-weekly-report",
+      "kind": "question",
+      "original_parts": {
+        "body": "The weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export."
+      },
+      "plain_parts": {
+        "body": "A scheduled task that sends your weekly summary can send it on Friday morning [weekly-digest], or a different scheduled task can send it on Monday morning [kpi-export]. Which do you prefer?\n\nQuestion 1: Friday morning, from the first scheduled task.\n\nQuestion 2: Monday morning, from the second scheduled task."
+      },
+      "original_text": "body:\nThe weekly-digest job can send your summary on Friday morning, or the kpi-export can send it on Monday. Which do you prefer?\n\nQuestion 1: Friday morning, from the weekly-digest job.\n\nQuestion 2: Monday morning, from the kpi-export.",
+      "plain_text": "body:\nA scheduled task that sends your weekly summary can send it on Friday morning [weekly-digest], or a different scheduled task can send it on Monday morning [kpi-export]. Which do you prefer?\n\nQuestion 1: Friday morning, from the first scheduled task.\n\nQuestion 2: Monday morning, from the second scheduled task.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.63,
+      "tokens": {
+        "input": 1761,
+        "output": 254
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 4,
+      "internal_after": 2,
+      "facts_total": 3,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The summary is weekly.",
+        "Both the weekly-digest job and the kpi-export are scheduled tasks."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "kpi-export"
+      ],
+      "unclear_after": [
+        "kpi-export"
+      ],
+      "errors": []
+    },
+    {
+      "id": "approve-old-file-archive",
+      "kind": "question",
+      "original_parts": {
+        "body": "Should the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs."
+      },
+      "plain_parts": {
+        "body": "Should we once a year move old files that are rarely opened into cheaper storage that takes longer to reach [rs-4] if those files are older than 7 years? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first move runs."
+      },
+      "original_text": "body:\nShould the retention sweep rs-4 move files older than 7 years into cold storage? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first sweep runs.",
+      "plain_text": "body:\nShould we once a year move old files that are rarely opened into cheaper storage that takes longer to reach [rs-4] if those files are older than 7 years? About 40,000 files would move, they would stay readable within 1 day, and nothing would be deleted. You have 90 days to object before the first move runs.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 4.365,
+      "tokens": {
+        "input": 1761,
+        "output": 327
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 2,
+      "internal_after": 1,
+      "facts_total": 5,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [
+        "The sweep would target only files that are rarely opened, rather than all files older than 7 years."
+      ],
+      "added": [
+        "The sweep would run once a year.",
+        "The storage would be cheaper."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "rs-4"
+      ],
+      "unclear_after": [
+        "rs-4"
+      ],
+      "errors": []
+    },
+    {
+      "id": "book-the-workshop-room",
+      "kind": "question",
+      "original_parts": {
+        "body": "The roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "plain_parts": {
+        "body": "The booking tool [roomcast-bridge] has reserved Room 4 for Thursday at 14:00, but the projector [px-2] is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?"
+      },
+      "original_text": "body:\nThe roomcast-bridge booked Room 4 for Thursday at 14:00, but the projector panel px-2 is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "plain_text": "body:\nThe booking tool [roomcast-bridge] has reserved Room 4 for Thursday at 14:00, but the projector [px-2] is still being repaired and will not be ready. Should the workshop move to Room 9, which seats 20 people, or stay in Room 4 without a projector?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.404,
+      "tokens": {
+        "input": 1769,
+        "output": 287
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 2,
+      "internal_after": 2,
+      "facts_total": 4,
+      "facts_kept": 3,
+      "lost": [],
+      "changed": [
+        "The projector is described as being repaired, rather than its panel."
+      ],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "roomcast-bridge"
+      ],
+      "unclear_after": [],
+      "errors": []
+    },
+    {
+      "id": "photo-storage-plan",
+      "kind": "plan",
+      "original_parts": {
+        "heading": "Plan: move photos to the photo-bucket px-9 in 3 steps.",
+        "body": "Step 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "plain_parts": {
+        "heading": "Plan: move your photos to their new home in 3 steps [photo-bucket px-9].",
+        "body": "Step 1 on Monday: a program that does the moving [m-12] copies 900,000 photos to the new home while the old copies stay where they are. Step 2 on Wednesday: a person looks at 10 sample albums by hand to check them. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are."
+      },
+      "original_text": "heading:\nPlan: move photos to the photo-bucket px-9 in 3 steps.\n\nbody:\nStep 1 on Monday: the migration job m-12 copies 900,000 photos to photo-bucket px-9 while the old copies stay in place. Step 2 on Wednesday: 10 sample albums are checked by hand. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are.",
+      "plain_text": "heading:\nPlan: move your photos to their new home in 3 steps [photo-bucket px-9].\n\nbody:\nStep 1 on Monday: a program that does the moving [m-12] copies 900,000 photos to the new home while the old copies stay where they are. Step 2 on Wednesday: a person looks at 10 sample albums by hand to check them. Step 3 next Monday: the old copies are deleted only if every check passes. If a check fails, the move stops and the photos stay where they are.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.885,
+      "tokens": {
+        "input": 1815,
+        "output": 398
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 3,
+      "internal_after": 2,
+      "facts_total": 5,
+      "facts_kept": 5,
+      "lost": [],
+      "changed": [],
+      "added": [
+        "The photos belong to the reader."
+      ],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [
+        "photo-bucket px-9",
+        "m-12"
+      ],
+      "errors": []
+    },
+    {
+      "id": "ship-version-3-question",
+      "kind": "release-question",
+      "original_parts": {
+        "body": "Version 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?"
+      },
+      "plain_parts": {
+        "body": "Version 3.2.0 is ready to send out [r-18]. A new lantern feature would first reach 5% of accounts, and if something goes wrong it can be withdrawn within 10 minutes. Should we send it out on Thursday, or wait until it has been tested on 2 internal accounts for a week?"
+      },
+      "original_text": "body:\nVersion 3.2.0 is ready on the release train r-18. The new lantern feature flag would reach 5% of accounts first, with a rollback that takes 10 minutes. Should we ship on Thursday, or wait until the flag has been tested on 2 internal accounts for a week?",
+      "plain_text": "body:\nVersion 3.2.0 is ready to send out [r-18]. A new lantern feature would first reach 5% of accounts, and if something goes wrong it can be withdrawn within 10 minutes. Should we send it out on Thursday, or wait until it has been tested on 2 internal accounts for a week?",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.042,
+      "tokens": {
+        "input": 1775,
+        "output": 315
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 2,
+      "internal_after": 2,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [
+        "release train r-18",
+        "lantern feature flag"
+      ],
+      "unclear_after": [
+        "[r-18]",
+        "lantern feature"
+      ],
+      "errors": []
+    },
+    {
+      "id": "new-search-live-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "The new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February."
+      },
+      "plain_parts": {
+        "body": "A rebuilt way of finding things is now in use for all 1,200 teams since Monday [search-index v9]. Results now arrive in under 1 second, saved searches from before keep working, and the old way of finding things will be switched off on 15 February."
+      },
+      "original_text": "body:\nThe new search-index v9 is live for all 1,200 teams since Monday. Results now arrive in under 1 second, old saved searches keep working, and the old index will be switched off on 15 February.",
+      "plain_text": "body:\nA rebuilt way of finding things is now in use for all 1,200 teams since Monday [search-index v9]. Results now arrive in under 1 second, saved searches from before keep working, and the old way of finding things will be switched off on 15 February.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.501,
+      "tokens": {
+        "input": 1758,
+        "output": 293
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 4,
+      "facts_kept": 4,
+      "lost": [],
+      "changed": [],
+      "added": [],
+      "duplicated": [],
+      "unclear_before": [],
+      "unclear_after": [
+        "search-index v9"
+      ],
+      "errors": []
+    },
+    {
+      "id": "price-change-news",
+      "kind": "news",
+      "original_parts": {
+        "body": "From 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew."
+      },
+      "plain_parts": {
+        "body": "From 1 February, the plan for teams will cost $15 a month instead of $12 a month. The system that counts how much you use [bm-3] will show the new price on the next bill you receive, and if you pay for a whole year at once you will keep paying $12 until that year ends and you sign up again."
+      },
+      "original_text": "body:\nFrom 1 February the Team plan goes from $12 to $15 a month. The billing meter bm-3 will show the change on the next invoice, and yearly plans keep the $12 price until they renew.",
+      "plain_text": "body:\nFrom 1 February, the plan for teams will cost $15 a month instead of $12 a month. The system that counts how much you use [bm-3] will show the new price on the next bill you receive, and if you pay for a whole year at once you will keep paying $12 until that year ends and you sign up again.",
+      "exit_code": 0,
+      "reason": "",
+      "seconds": 3.592,
+      "tokens": {
+        "input": 1756,
+        "output": 324
+      },
+      "model_returned": "muse-sdk/muse-ember-1.1",
+      "internal_before": 1,
+      "internal_after": 1,
+      "facts_total": 3,
+      "facts_kept": 2,
+      "lost": [],
+      "changed": [
+        "Yearly plans are described as requiring payment for a whole year at once, and renewal as signing up again."
+      ],
+      "added": [
+        "The billing system counts how much you use."
+      ],
+      "duplicated": [],
+      "unclear_before": [
+        "bm-3"
+      ],
+      "unclear_after": [
+        "[bm-3]"
+      ],
+      "errors": []
+    }
+  ],
+  "summary": {
+    "messages": 12,
+    "internal_before": 26,
+    "internal_after": 17,
+    "internal_after_measured": 12,
+    "facts_total": 53,
+    "facts_kept": 49,
+    "facts_measured": 12,
+    "unclear_before": 14,
+    "unclear_before_measured": 12,
+    "unclear_after": 14,
+    "unclear_after_measured": 12,
+    "median_seconds": 3.6135,
+    "slowest_seconds": 4.91,
+    "over_8_seconds": 0,
+    "tokens_input": 21265,
+    "tokens_output": 3811,
+    "tokens_measured": 12,
+    "refused": 0,
+    "failed": 0
+  },
+  "verdict": {
+    "unclear_before_total": 14,
+    "unclear_after_total": 14,
+    "fewer_unclear": false,
+    "unclear_measured": true,
+    "every_fact_kept": false,
+    "over_8_seconds": 0,
+    "missing": []
+  },
+  "date": "2027-01-01",
+  "prompt_path": "bin/plain-voice-reword.prompt.txt",
+  "messages_path": "eval/plain-proof/messages.json"
+}
