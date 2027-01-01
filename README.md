@@ -1,8 +1,10 @@
 # pi-plain-voice
 
-Plain artifact voice for Pi. One extension plus one skill. The extension
-injects the voice rules into chat; the skill rewrites drafts and checks
-them with a fast stdlib-only gate.
+Plain artifact voice for Pi. One extension, one skill, and one
+rewording program. The extension injects the voice rules into chat; the
+skill rewrites drafts and checks them with a fast stdlib-only gate; the
+rewording program rewrites a message in plain words with the model
+chosen in its settings file.
 
 This package replaces the earlier caveman terse mode. Caveman compressed
 prose by dropping articles and filler. That saved tokens but read as
@@ -22,6 +24,65 @@ slower to write and faster to reuse six months out.
   Reads files or stdin, reports PASS, REVIEW, or FAIL as JSON. Rule
   ids and hints only, so draft text stays on the machine.
 - `skills/plain-voice/scripts/deny-phrases.txt`: the gate term lists.
+- `bin/plain-voice-reword`: the program that rewrites a message in plain
+  words through pi, using the model chosen in its settings file. Its
+  prompt stands beside it in `bin/plain-voice-reword.prompt.txt`.
+
+## Plain words rewording
+
+`bin/plain-voice-reword` takes a message in named parts and gives back
+the same parts in plain words, for a reader who has seen neither the
+plan nor the code. It reads one JSON object on standard input:
+
+```json
+{"parts": {"heading": "...", "body": "..."}, "background": "...", "keep": ["exact passage"]}
+```
+
+`parts` maps each part name to its text. `background` is a text that
+gives context for the rewrite and may be empty. `keep` lists exact
+passages that must stay as they are. The program prints one JSON object
+with `parts` under the same names, `reason` (empty when the message was
+reworded), `tokens` (`input` and `output`, or null where unknown), and
+`model` (the model that was asked, or null where none was asked). It
+exits 0 when the message was reworded, 2 when the input is not the JSON
+shape above (nothing is printed then), and 4 when no model is chosen or
+the model gives nothing usable. On exit 4 the originals come back with
+the reason, and no other model is tried. The caller sets any time limit
+and ends the program itself. Ending it with SIGTERM or SIGINT ends
+pi too; the program then exits with 128 plus the signal number and
+prints nothing. A caller that kills the program outright should
+start it in its own process group and end that whole process group,
+or pi can be left running.
+
+### Choosing a model
+
+The program asks the one model named in its settings file, together
+with its thinking level. There is no default model and no second model.
+The settings file is `pi-plain-voice/settings.json` in the
+configuration folder (`$XDG_CONFIG_HOME`, or `~/.config` when that
+variable is unset):
+
+```json
+{"model": "muse-sdk/muse-ember-1.1", "thinking": "off", "extension": "~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription"}
+```
+
+A thinking level left out counts as `off`. The `extension` key is
+optional. It names the one pi extension the chosen model's provider
+needs, and that one extension is loaded with `-e` while extension
+discovery stays off, so no other extension loads. A `~` at the start
+of the path expands to the home folder. Models whose provider pi
+carries built in need no extension key.
+
+Set `PI_PLAIN_VOICE_CONFIG_DIR` to use a different folder than the
+configuration folder. The tests do this. When the settings file names
+no model, the program starts nothing, prints the originals with a
+reason saying that no model is chosen, and exits 4.
+
+The message, its background and the passages to keep are sent to the
+chosen model, through pi, with background text included so the model
+understands what the message is about. Choose the model in the settings
+file with that in mind, because the text leaves this Mac for that
+model's provider.
 
 ## Install
 

@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""Rewrite a message in plain words with the one model this Mac chose.
+
+Reads one JSON object on standard input with `parts` (part names to texts),
+`background` (a text, may be empty) and `keep` (exact passages to keep).
+Prints one JSON object with the same part names, `reason` (empty when the
+message was reworded), `tokens` (`input` and `output`, or null where
+unknown) and `model` (the model asked, or null where none was asked).
+
+Exit 0: reworded. Exit 2: input it cannot read, and nothing is printed.
+Exit 4: no model chosen, or the model was not reached or gave nothing
+usable; then `parts` holds the originals and no other model is tried.
+The caller sets any time limit and ends the program itself; ending this
+program ends pi too, and the program then exits with 128 plus the
+signal number and prints nothing.
+
+The model and thinking level come from settings.json inside the config
+folder: PI_PLAIN_VOICE_CONFIG_DIR when that variable is set, otherwise
+pi-plain-voice under XDG_CONFIG_HOME or ~/.config. A missing thinking
+level counts as off. The settings may also name one `extension`, the
+pi extension the model's provider needs; that one extension is loaded
+and no other. The prompt stands in plain-voice-reword.prompt.txt beside
+this program and nowhere else.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+EXIT_OK = 0
+EXIT_BAD_INPUT = 2
+EXIT_MODEL_FAILED = 4
+
+PROMPT_PATH = Path(__file__).resolve().with_name("plain-voice-reword.prompt.txt")
+DEFAULT_THINKING = "off"
+
+
+class BadInput(Exception):
+    """Input that is not the agreed JSON: exit 2, nothing printed."""
+
+
+class BadReply(Exception):
+    """A model reply that is not the JSON shape asked for."""
+
+
+def settings_path():
+    """The one settings file for this package on this Mac."""
+    config_dir = os.environ.get("PI_PLAIN_VOICE_CONFIG_DIR")
+    if config_dir:
+        return Path(config_dir) / "settings.json"
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "pi-plain-voice" / "settings.json"
+
+
+def model_choice():
+    """(model, thinking, extension, problem) from the settings file.
+
+    model is None where none is chosen; problem then says what was wrong
+    with the settings, in plain words, for the reason given to the caller.
+    extension is the one pi extension the model's provider needs, or
+    empty where the settings name none.
+    """
+    path = settings_path()
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, DEFAULT_THINKING, "", "the settings file does not exist yet"
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        return None, DEFAULT_THINKING, "", "the settings file cannot be read"
+    if not isinstance(settings, dict):
+        return None, DEFAULT_THINKING, "", "the settings file holds no model choice"
+    model = settings.get("model")
+    if not isinstance(model, str) or not model.strip():
+        return None, DEFAULT_THINKING, "", "the settings file holds no model choice"
+    thinking = settings.get("thinking")
+    if not isinstance(thinking, str) or not thinking.strip():
+        thinking = DEFAULT_THINKING
+    extension = ""
+    if "extension" in settings:
+        named = settings.get("extension")
+        if not isinstance(named, str) or not named.strip():
+            return None, DEFAULT_THINKING, "", "the settings file holds no usable extension choice"
+        try:
+            extension = str(Path(named.strip()).expanduser())
+        except RuntimeError:
+            return None, DEFAULT_THINKING, "", "the settings file holds no usable extension choice"
+    return model.strip(), thinking.strip(), extension, ""
+
+
+def read_input(text):
+    """(parts, background, keep) from stdin text, or raise BadInput."""
+    try:
+        message = json.loads(text)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise BadInput from exc
+    if not isinstance(message, dict):
+        raise BadInput
+    parts = message.get("parts")
+    if not isinstance(parts, dict) or not parts:
+        raise BadInput
+    if any(not isinstance(value, str) for value in parts.values()):
+        raise BadInput
+    background = message.get("background", "")
+    if not isinstance(background, str):
+        raise BadInput
+    keep = message.get("keep", [])
+    if not isinstance(keep, list) or any(not isinstance(item, str) for item in keep):
+        raise BadInput
+    return parts, background, keep
+
+
+def build_payload(prompt, background, parts, keep):
+    """The prompt file, then the background, passages to keep and parts.
+
+    The JSON keeps real characters, so accented letters and emoji
+    reach the model as themselves. A lone surrogate (half an emoji,
+    cut by a caller) in any of these texts is turned into an escape
+    by the encode step in main() before the payload goes to pi.
+    """
+    return (
+        prompt.rstrip("\n")
+        + "\n\nBackground:\n" + background
+        + "\n\nKeep exactly these passages:\n" + json.dumps(keep, ensure_ascii=False)
+        + "\n\nParts:\n" + json.dumps(parts, ensure_ascii=False)
+        + "\n"
+    )
+
+
+def usage_count(value):
+    """One usage figure as an int; anything unreadable counts as 0."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def pi_reply(stdout):
+    """(last assistant text, tokens or null) from pi --mode json output.
+
+    Input tokens count every cache read and write beside the plain input,
+    so the figure covers what the call cost on the input side.
+    """
+    text = ""
+    seen_usage = False
+    input_tokens = 0
+    output_tokens = 0
+    for line in stdout.split("\n"):
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, RecursionError):
+            continue
+        if not isinstance(event, dict) or event.get("type") != "turn_end":
+            continue
+        message = event.get("message")
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            joined = "\n".join(
+                part.get("text", "") for part in content
+                if isinstance(part, dict) and part.get("type") == "text").strip()
+            if joined:
+                text = joined
+        usage = message.get("usage")
+        if isinstance(usage, dict):
+            seen_usage = True
+            for key in ("input", "cacheRead", "cacheWrite"):
+                input_tokens += usage_count(usage.get(key))
+            output_tokens += usage_count(usage.get("output"))
+    if seen_usage and (input_tokens or output_tokens):
+        tokens = {"input": input_tokens, "output": output_tokens}
+    else:
+        tokens = None
+    return text, tokens
+
+
+def plain_parts(text, originals):
+    """Plain parts from the model's reply text, or raise BadReply.
+
+    The reply must be one JSON object whose `parts` hold a string for
+    exactly the part names that were sent, none of them empty. One
+    markdown fence around the JSON is taken off first, because models
+    add it even when asked not to.
+    """
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.split("\n")
+        stripped = "\n".join(lines[1:-1] if len(lines) > 1 else []).strip()
+    try:
+        reply = json.loads(stripped)
+    except (json.JSONDecodeError, RecursionError) as exc:
+        raise BadReply from exc
+    if not isinstance(reply, dict):
+        raise BadReply
+    parts = reply.get("parts")
+    if not isinstance(parts, dict) or set(parts) != set(originals):
+        raise BadReply
+    if any(not isinstance(value, str) or not value.strip() for value in parts.values()):
+        raise BadReply
+    return {name: parts[name] for name in originals}
+
+
+def print_result(parts, reason, tokens, model):
+    print(json.dumps(
+        {"parts": parts, "reason": reason, "tokens": tokens, "model": model}))
+
+
+def first_error_line(stderr_text):
+    """Pi's first stderr line, shortened, for the reason to the caller."""
+    for line in stderr_text.split("\n"):
+        cleaned = " ".join(line.split())
+        if cleaned:
+            return cleaned[:200]
+    return ""
+
+
+def main():
+    try:
+        text = sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError:
+        return EXIT_BAD_INPUT
+    try:
+        parts, background, keep = read_input(text)
+    except BadInput:
+        return EXIT_BAD_INPUT
+
+    model, thinking, extension, problem = model_choice()
+    if model is None:
+        reason = ("No model is chosen, so the message was not reworded: "
+                  + problem + ".")
+        print_result(parts, reason, None, None)
+        return EXIT_MODEL_FAILED
+
+    try:
+        prompt = PROMPT_PATH.read_text(encoding="utf-8")
+    except OSError:
+        print_result(parts,
+                     "The model was not asked, because the plain words prompt "
+                     "file beside the rewriter cannot be read.",
+                     None, model)
+        return EXIT_MODEL_FAILED
+
+    payload = build_payload(prompt, background, parts, keep)
+    # A lone surrogate anywhere else in the payload (the background is
+    # plain text, not JSON) would fail to encode for pi; show it as an
+    # escape instead. Ordinary text is unchanged by this round trip.
+    payload = payload.encode("utf-8", "backslashreplace").decode("utf-8")
+    cmd = [
+        "pi", "-p", "--mode", "json",
+        "--no-session", "--no-tools", "--no-skills", "--no-extensions",
+        "--no-context-files", "--no-prompt-templates", "--no-mcp",
+        "--no-approve",
+    ]
+    if extension:
+        cmd += ["-e", extension]
+    cmd += ["--model", model, "--thinking", thinking]
+
+    # The caller ends this program with a signal when its time runs out.
+    # Pass that ending on to pi, so no call runs on unseen, then exit
+    # with 128 plus the signal number and print nothing.
+    ended_by = []
+    child = {}
+
+    def forward(signum, _frame):
+        ended_by.append(signum)
+        proc = child.get("proc")
+        if proc is not None:
+            proc.terminate()
+
+    old_term = signal.signal(signal.SIGTERM, forward)
+    old_int = signal.signal(signal.SIGINT, forward)
+    try:
+        try:
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                errors="replace")
+            child["proc"] = proc
+            if ended_by:
+                proc.terminate()
+            stdout_text, stderr_text = proc.communicate(input=payload)
+            returncode = proc.returncode
+        except OSError:
+            print_result(parts,
+                         "The model could not be reached, because pi was not "
+                         "found on PATH.",
+                         None, model)
+            return EXIT_MODEL_FAILED
+    finally:
+        signal.signal(signal.SIGTERM, old_term)
+        signal.signal(signal.SIGINT, old_int)
+    if ended_by:
+        return 128 + ended_by[0]
+
+    reply_text, tokens = pi_reply(stdout_text)
+    if returncode != 0:
+        detail = first_error_line(stderr_text).rstrip(".")
+        reason = ("The model could not be reached, because pi ended with "
+                  "code %d" % returncode
+                  + (": " + detail if detail else "") + ".")
+        print_result(parts, reason, tokens, model)
+        return EXIT_MODEL_FAILED
+    if not reply_text:
+        print_result(parts,
+                     "The model gave nothing usable, because pi returned no reply.",
+                     tokens, model)
+        return EXIT_MODEL_FAILED
+    try:
+        plain = plain_parts(reply_text, parts)
+    except BadReply:
+        print_result(parts,
+                     "The model gave nothing usable, because its reply was "
+                     "not the JSON shape asked for.",
+                     tokens, model)
+        return EXIT_MODEL_FAILED
+
+    print_result(plain, "", tokens, model)
+    return EXIT_OK
+
+
+if __name__ == "__main__":
+    sys.exit(main())
