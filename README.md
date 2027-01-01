@@ -17,12 +17,43 @@ slower to write and faster to reuse six months out.
 
 - `extensions/plain-voice.ts`: appends the voice rules to the system
   prompt on `before_agent_start`; adds a `/voice` command to check or
-  relax enforcement for one turn. When a turn ends on a screen, it also
-  hands the closing reply whole and once to `factory plain --reply`
-  on standard input, in the background and unawaited, with
-  `--pane <agent name>` in a Manager's pane and without one elsewhere.
-  That command knows the plain-words setting and does the rest; a
-  factory that hangs, fails, or is absent delays and shows nothing.
+  relax enforcement for one turn. On a screen it also shows each
+  closing reply in plain words once the Factory's plain words layer
+  is on. It asks `factory plain --mode` before each assistant message
+  begins, so switching the layer counts from the next message. With
+  the layer on, no streaming text is drawn. When a message finishes
+  without a tool call, the whole reply goes to `factory plain --reply`
+  on standard input, with `--pane <agent name>` in a Manager's pane
+  and without one elsewhere, and the line `Writing the plain version`
+  stands in its place until the answer is there. Then the plain
+  version only is drawn, without a key being pressed. A message that
+  ends in a tool call is a progress line and stands as written once
+  complete. With the layer on `record` or `off`, each finished reply
+  is still handed over whole and once, so the trial records unseen,
+  and every reply is drawn exactly as written. A rewrite that failed,
+  a failing command, or a command that gives no answer within
+  10 seconds draws the original with `Not reworded` and the reason,
+  but only where the layer is on. Under `record` or `off` a hanging
+  reply ask is ended after 10 seconds and shows nothing new; the one
+  wait a slow factory can still cause is the mode ask made before a
+  message begins, which gives up waiting and lets the message begin
+  with its text drawn as written.
+  `/voice original` draws every reworded reply of the pane as its
+  original, each ending with the line `As the agent wrote it`, and
+  the same command again draws the plain versions.
+  A drawn text finds its version in one table, from its key to its
+  version, by its words alone, so equal words share one version
+  wherever they stand, and a progress line with a closing reply's
+  words is drawn like it. After a restart on the same conversation,
+  every earlier closing reply, on every branch of the session, goes
+  into that table from the session's own messages, whatever the
+  setting is. With the layer on, its kept version is asked of
+  `factory plain --reply --kept` the first time it is drawn, in the
+  words the session holds, so no model is asked to reword it again.
+  The drawn change is a markdown transformer, so the messages handed
+  to the model always hold the originals. `factory plain` knows the
+  plain-words setting and does the rest; the extension never calls a
+  model or the rewriter itself.
 - `skills/plain-voice/SKILL.md`: the same rules as a loadable skill,
   plus rewrite and gate instructions. Used by the extension and by
   other agents that read skills instead of extensions.

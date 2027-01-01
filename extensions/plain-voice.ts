@@ -11,16 +11,44 @@
  * `plain-voice` and runs `skills/plain-voice/scripts/hygiene_gate.py`
  * before committing docs or sending prose drafts.
  *
- * When a turn ends on a screen, the closing reply is handed whole and
- * once to `factory plain --reply` on standard input, in the background
- * and unawaited, so a hanging, failing or absent command delays nothing
- * and shows nothing. That command knows whether plain wording is on,
- * recording or off and does the rest; this extension never calls a
- * model or the rewriter itself, and never touches the conversation
- * the model reads.
+ * Closing replies are shown in plain words once the Factory's plain
+ * words layer is on. The extension asks `factory plain --mode` before
+ * each assistant message begins, so switching the layer counts from the
+ * next message. With the layer on, no streaming text is drawn; when a
+ * message finishes without a tool call, the whole reply goes to
+ * `factory plain --reply` and a short line, "Writing the plain
+ * version", stands in its place until the answer is there, then the
+ * plain version only. A reply that ends in a tool call is a progress
+ * line and stands as written. With the layer recording or off, replies
+ * are still handed over whole and once (the trial records unseen) and
+ * are drawn exactly as written. A rewrite that failed, or a command
+ * that gives no answer within 10 seconds, draws the original marked
+ * "Not reworded" with the reason. `/voice original` switches the
+ * pane's reworded replies to their originals, each ending with the
+ * line "As the agent wrote it", and the same command again switches
+ * back. After a restart, earlier closing replies are put into the
+ * table from the session's own messages whatever the setting is, and
+ * with the layer on a kept version is looked up the first time such a
+ * reply is drawn, in the words the session holds, so nothing is
+ * reworded twice. Drawing uses a markdown transformer, which changes
+ * only the screen: the messages handed to the model always hold the
+ * originals, and this extension never calls a model or the rewriter
+ * itself.
+ *
+ * A drawn text finds its version by its words alone, and by nothing
+ * else: pi hands the drawing a text and, for a live message, nothing
+ * that says which message it is, so there is one table from a text's
+ * key to its version and no order of messages, session id, draw pass
+ * or message object is used. Equal words share one version, as they
+ * do in the Factory, which keeps versions by their text. The limits
+ * that follow are accepted: a progress line with the same words as a
+ * closing reply is drawn like it; two replies that differ only in a
+ * link target or a diagram share the newer one's version; a reply
+ * with an empty key, such as a diagram alone, stands as written.
  */
 import { spawn } from "node:child_process";
-import type { AgentEndEvent, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+import type { AgentEndEvent, ExtensionAPI, MarkdownTransformContext } from "@earendil-works/pi-coding-agent";
 
 const VOICE = [
 	"Plain artifact voice: write for a stranger opening this cold.",
@@ -37,36 +65,162 @@ const VOICE = [
 	"Deeper checks: skill plain-voice (AI writing patterns in skills/plain-voice/references/ai-patterns.md). Fast check: skills/plain-voice/scripts/hygiene_gate.py.",
 ].join("\n");
 
+/** What stands on the screen in place of a closing reply while its plain version is being written. */
+const PLACEHOLDER = "Writing the plain version";
+
+/** The line ending a reply drawn as the agent wrote it while the originals are switched on. */
+const AS_WRITTEN = "As the agent wrote it";
+
+/** How long a `factory plain --reply` answer may take before the original is drawn, marked not reworded. */
+const REPLY_TIMEOUT_MS = 10_000;
+
+/** How long the pane waits for `factory plain --mode` before a message begins; the setting read is local and quick. */
+const MODE_TIMEOUT_MS = 2000;
+
 type Mode = "strict" | "relaxed" | "off";
 
-/** One message of a run, as `agent_end` reports it. */
+/** One message of a run, as pi's events report it. */
 type RunMessage = AgentEndEvent["messages"][number];
 
-/** The assistant messages among a run's messages. */
-type AssistantRunMessage = Extract<RunMessage, { role: "assistant" }>;
+/** The Factory's plain words setting for this Mac, as its command reports it. */
+type PlainSetting = "on" | "record" | "off";
 
 /**
- * The closing reply of a run: the text of its last assistant message when
- * that message carries no tool call, as one whole piece. A message ending
- * in a tool call is a progress line, thinking carries no text, and an
- * aborted or failed ending is not a reply put to the person, so each of
- * those gives an empty string and hands over nothing. Text parts are
- * joined with nothing between them, so the reply goes over byte for byte
- * as the agent wrote it; joining with a separator would add characters
- * the reply never had.
+ * One closing reply's versions, as every text part of the reply shares
+ * them through the table. The reply as written is kept whole, joined
+ * with nothing between its parts, because that is the text handed to
+ * the factory; the plain version is the whole reply to draw in the
+ * first part's place once the factory has answered.
  */
-function closingReplyOf(messages: ReadonlyArray<RunMessage>): string {
-	const last = [...messages].reverse().find((message): message is AssistantRunMessage => message.role === "assistant");
+interface ReplyEntry {
+	/** The reply as the agent wrote it, every text part joined with nothing between them. */
+	original: string;
+	/** Whether the plain version is asked for by rewording, or only looked up among kept versions. */
+	source: "reply" | "kept";
+	/** Pending until the factory has answered, then done either way. */
+	state: "pending" | "done";
+	/** The setting the answer came back under, or the one known when the ask began. */
+	setting: PlainSetting | null;
+	/** The whole reply to draw when reworded, or null where the original stands. */
+	plain: string | null;
+	/** Why the reply was not reworded, in words the person can read; empty when it was, or nothing is shown new. */
+	reason: string;
+	/** The ask in flight, so a drawn text asks only once and a restart can wait for kept versions. */
+	promise: Promise<void> | null;
+	/**
+	 * The plain version already there when the same words are handed
+	 * over again. It stays on screen until the new answer comes; a
+	 * failed or missing earlier version leaves this null, and the
+	 * waiting line stands instead.
+	 */
+	previousPlain: string | null;
+}
 
-	if (last === undefined || last.stopReason === "aborted" || last.stopReason === "error") {
+/** What one run of the factory command gave back. */
+interface FactoryRun {
+	stdout: string;
+	code: number | null;
+	timedOut: boolean;
+}
+
+/** The factory command's answer to one reply, as the agreed form states it. */
+interface FactoryResult {
+	setting: PlainSetting;
+	text: string | null;
+	reason: string;
+}
+
+/**
+ * The closing reply of one assistant message: its text as one whole piece when
+ * the message carries no tool call and did not end aborted or in an error, and
+ * an empty string otherwise. A message ending in a tool call is a progress
+ * line, thinking carries no text, and an aborted or failed ending is not a
+ * reply put to the person, so each of those hands over nothing. Text parts are
+ * joined with nothing between them, so the reply goes over byte for byte as
+ * the agent wrote it; joining with a separator would add characters the
+ * reply never had.
+ */
+function replyTextOf(message: RunMessage): string {
+	if (message.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error") {
 		return "";
 	}
 
-	if (last.content.some((part) => part.type === "toolCall")) {
+	if (message.content.some((part) => part.type === "toolCall")) {
 		return "";
 	}
 
-	return last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+	return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+}
+
+/** The non-empty text parts of one assistant message, trimmed, in the order the screen draws them. */
+function textPartsOf(message: RunMessage): Array<string> {
+	if (message.role !== "assistant") {
+		return [];
+	}
+
+	return message.content.flatMap((part) => (part.type === "text" && part.text.trim() !== "" ? [part.text.trim()] : []));
+}
+
+/**
+ * The key of a text part: the part without colour codes, link targets,
+ * dollar escapes, mermaid blocks and lines that begin and end with a
+ * backtick, and of what remains only the letters and digits. The same
+ * function makes the key when a message finishes and when a text is
+ * drawn, so a reply another transformer changed first (links added,
+ * a dollar escaped, a mermaid block drawn as diagram rows) still
+ * finds its version. A mermaid fence's language name is trimmed,
+ * matched in any letter case and taken as its first word, as pi
+ * takes it, so a fence written mermaid, Mermaid, with a space before
+ * the name or with words after it leaves the key whole, as do the
+ * diagram rows pi writes in their place.
+ */
+function textKey(text: string): string {
+	const uncoloured = text
+		.split("\u001b[")
+		.map((part, index) => (index === 0 ? part : part.replace(/^[0-9;]*m/, "")))
+		.join("");
+
+	const unlinked = uncoloured.replaceAll(/\[([^\]\n]*)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, "$1").replaceAll(String.raw`\$`, "$");
+
+	const keptLines: Array<string> = [];
+	let inMermaid = false;
+	let fenceChar = "";
+	let fenceLength = 0;
+
+	for (const line of unlinked.split("\n")) {
+		const trimmed = line.trim();
+
+		if (!inMermaid) {
+			const opening = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+
+			if (opening !== null && (opening[2] ?? "").trim().split(/\s+/, 1)[0]?.toLowerCase() === "mermaid") {
+				inMermaid = true;
+				fenceChar = (opening[1] ?? "").charAt(0);
+				fenceLength = (opening[1] ?? "").length;
+
+				continue;
+			}
+
+			keptLines.push(line);
+
+			continue;
+		}
+
+		const closing = fenceChar === "~" ? /^~+$/ : /^`+$/;
+
+		if (closing.test(trimmed) && trimmed.length >= fenceLength) {
+			inMermaid = false;
+		}
+	}
+
+	const withoutDiagrams = keptLines.filter((line) => {
+		const trimmed = line.trim();
+		const isDiagramRow = trimmed.length >= 2 && trimmed.startsWith("`") && trimmed.endsWith("`");
+
+		return !isDiagramRow;
+	});
+
+	return withoutDiagrams.join("\n").replaceAll(/[^\p{L}\p{N}]/gu, "");
 }
 
 /**
@@ -85,61 +239,497 @@ function paneAgent(): string {
 	return label !== "" && process.env.FACTORY_MANAGER_PID === String(process.pid) ? label : "";
 }
 
-/**
- * Hands one closing reply to `factory plain --reply` on standard input
- * and returns at once. The child is detached and unawaited, its output is
- * discarded, and every failure to start it is swallowed, because while
- * the layer records or is off the person must see and wait for nothing
- * new: a factory that hangs, fails or is absent leaves the reply as
- * written and the next prompt taken at once. Awaiting it would put that
- * command's worst day on the person's next turn.
- */
-function handOver(reply: string): void {
+/** The arguments for asking the factory about one reply, kept versions only when asked. */
+function replyArgs(kept: boolean): Array<string> {
 	const pane = paneAgent();
-	const args = pane === "" ? ["plain", "--reply"] : ["plain", "--reply", "--pane", pane];
+	const args = kept ? ["plain", "--reply", "--kept"] : ["plain", "--reply"];
+
+	return pane === "" ? args : [...args, "--pane", pane];
+}
+
+/**
+ * Reads one factory answer into the agreed form. Anything else is null, so a
+ * malformed answer draws the original exactly as a failed command does.
+ */
+function parseFactoryResult(stdout: string): FactoryResult | null {
+	let parsed: unknown;
 
 	try {
-		const child = spawn("factory", args, { detached: true, stdio: ["pipe", "ignore", "ignore"] });
-		child.on("error", () => {});
-		child.stdin?.on("error", () => {});
-		child.stdin?.end(reply);
-		child.unref();
+		parsed = JSON.parse(stdout);
 	} catch {
-		// No factory could be started, so the reply stands as written.
+		return null;
 	}
+
+	if (parsed === null || Object(parsed) !== parsed || !("setting" in parsed)) {
+		return null;
+	}
+
+	const setting = parsed.setting;
+
+	if (setting !== "on" && setting !== "record" && setting !== "off") {
+		return null;
+	}
+
+	const rawText = "text" in parsed ? parsed.text : null;
+
+	const text =
+		rawText === null || rawText === undefined || rawText !== String(rawText) ? null : String(rawText);
+
+	const reason = "reason" in parsed ? String(parsed.reason ?? "") : "";
+
+	return { setting, text, reason };
+}
+
+/**
+ * Runs the factory command with one input and waits for its answer, ending
+ * the whole process group when it gives no answer within the time allowed.
+ * A missing or failing command gives null. The caller decides what an
+ * unanswered command means for what is drawn.
+ */
+function runFactory(args: Array<string>, input: string, timeoutMs: number): Promise<FactoryRun | null> {
+	return new Promise((resolve) => {
+		let child;
+
+		try {
+			child = spawn("factory", args, { detached: true, stdio: ["pipe", "pipe", "ignore"] });
+		} catch {
+			resolve(null);
+
+			return;
+		}
+
+		let stdout = "";
+		let settled = false;
+		let timedOut = false;
+
+		const timer = setTimeout(() => {
+			timedOut = true;
+
+			try {
+				if (child.pid !== undefined) {
+					process.kill(-child.pid, "SIGKILL");
+				} else {
+					child.kill("SIGKILL");
+				}
+			} catch {
+				child.kill("SIGKILL");
+			}
+
+			// Settle here rather than on close: a process left behind in the group holding the output open must not hold the pane.
+			finish({ stdout, code: null, timedOut: true });
+		}, timeoutMs);
+
+		const finish = (run: FactoryRun | null): void => {
+			if (settled) {
+				return;
+			}
+
+			settled = true;
+			clearTimeout(timer);
+			resolve(run);
+		};
+
+		child.on("error", () => {
+			finish(null);
+		});
+		child.stdout?.on("data", (chunk: Buffer) => {
+			// Only the one-line answer is read; a command that streams without ending is cut off here, and at the timeout.
+			if (stdout.length < 1_000_000) {
+				stdout += chunk.toString("utf8");
+			}
+		});
+		child.stdin?.on("error", () => {});
+		child.on("close", (code) => {
+			finish({ stdout, code, timedOut });
+		});
+		child.stdin?.end(input);
+	});
 }
 
 export default function plainVoiceExtension(pi: ExtensionAPI): void {
 	let mode: Mode = "strict";
 
-	/** The closing reply of the run going on, as `agent_end` read it, handed over once when the run settles. */
-	let closingReply = "";
+	/** Whether `/voice original` currently switches this pane's reworded replies back to their originals. */
+	let showOriginal = false;
 
-	/** Clears what the next run reads, for a run that ended however it ended. */
-	const resetRun = (): void => {
-		closingReply = "";
+	/** The plain words setting last asked of the factory, or null before the first answer. */
+	let knownSetting: PlainSetting | null = null;
+
+	/** The mode ask in flight, shared so one message beginning asks once. */
+	let modePromise: Promise<void> | null = null;
+
+	/**
+	 * The one table from a text part's key to its version, with the
+	 * part's place in its reply. Every text part of a closing reply is
+	 * in the table: the first part is drawn as the waiting line or the
+	 * plain version, the later ones as nothing while a plain version
+	 * stands, and a part with an empty key is never entered, so it
+	 * stands as written.
+	 */
+	const byTextKey = new Map<string, { entry: ReplyEntry; first: boolean; last: boolean }>();
+
+	/** How many kept lookups run at once, so a long conversation's redraw asks in small turns. */
+	const KEPT_IN_FLIGHT = 4;
+	let keptActive = 0;
+	const keptWaiting: Array<() => void> = [];
+
+	/** Takes a place among the kept lookups running now, waiting for one to finish. */
+	const acquireKept = (): Promise<void> => {
+		if (keptActive < KEPT_IN_FLIGHT) {
+			keptActive += 1;
+
+			return Promise.resolve();
+		}
+
+		return new Promise((resolve) => {
+			keptWaiting.push(() => {
+				keptActive += 1;
+				resolve();
+			});
+		});
 	};
 
-	pi.on("agent_start", async () => {
-		resetRun();
-	});
+	/** Frees a kept lookup's place for the next waiting one. */
+	const releaseKept = (): void => {
+		keptActive -= 1;
+		keptWaiting.shift()?.();
+	};
 
-	pi.on("agent_end", async (event) => {
-		closingReply = closingReplyOf(event.messages);
-	});
+	/** The terminal, captured from an empty widget, so an answer arriving later redraws the pane without a key. */
+	let capturedTui: { invalidate(): void; requestRender(): void } | null = null;
+	let redrawPending = false;
 
-	// The handover runs at `agent_settled`, the point pi has finished the turn for good and
-	// says whether the person aborted it, which `agent_end` does not. Nothing is handed over
-	// without a screen: pi has nowhere to draw, so there is no closing reply to reword.
-	pi.on("agent_settled", async (event, ctx) => {
-		const reply = closingReply;
-		resetRun();
-
-		if (event.aborted || reply === "" || ctx.mode !== "tui") {
+	/** Asks the screen to draw again once, after the current tick, so a plain version takes its place unasked. */
+	const requestRedraw = (): void => {
+		if (capturedTui === null || redrawPending) {
 			return;
 		}
 
-		handOver(reply);
+		redrawPending = true;
+		queueMicrotask(() => {
+			redrawPending = false;
+			capturedTui?.invalidate();
+			capturedTui?.requestRender();
+		});
+	};
+
+	/** Asks the factory for the setting before a message begins, so switching counts from the next one. */
+	const refreshMode = (): Promise<void> => {
+		if (modePromise !== null) {
+			return modePromise;
+		}
+
+		modePromise = (async () => {
+			try {
+				const run = await runFactory(["plain", "--mode"], "", MODE_TIMEOUT_MS);
+
+				if (run !== null && run.code === 0 && !run.timedOut) {
+					const parsed = parseFactoryResult(run.stdout);
+
+					if (parsed !== null) {
+						knownSetting = parsed.setting;
+					}
+				}
+			} catch {
+				// The setting stays as last known, so the message begins with text drawn as written.
+			}
+		})().finally(() => {
+			modePromise = null;
+		});
+
+		return modePromise;
+	};
+
+	/** Settles one entry from a failed or unanswered ask: marked only where the layer is on, untouched elsewhere. */
+	const failEntry = (entry: ReplyEntry, timedOut: boolean): void => {
+		entry.state = "done";
+
+		if (entry.setting === "on" || knownSetting === "on") {
+			entry.setting = "on";
+			entry.plain = entry.original;
+			entry.reason =
+				entry.source === "kept" ? "" : timedOut ? "the plain version was not written in time" : "the plain version could not be written";
+		} else {
+			entry.setting = knownSetting;
+			entry.plain = null;
+			entry.reason = "";
+		}
+	};
+
+	/** Settles one entry from the factory's answer and redraws, so the plain version takes its place without a key. */
+	const answerEntry = (entry: ReplyEntry, run: FactoryRun | null): void => {
+		if (run === null || run.code !== 0 || run.timedOut) {
+			failEntry(entry, run?.timedOut ?? false);
+
+			return;
+		}
+
+		const parsed = parseFactoryResult(run.stdout);
+
+		if (parsed === null) {
+			failEntry(entry, false);
+
+			return;
+		}
+
+		entry.state = "done";
+		entry.setting = parsed.setting;
+		entry.plain = parsed.text;
+		entry.reason =
+			parsed.setting === "on" ? parsed.reason || (parsed.text === null ? "the plain version could not be written" : "") : "";
+		knownSetting = parsed.setting;
+		requestRedraw();
+	};
+
+	/** Asks the factory to reword one reply, or only to look up its kept version, and settles its entry either way. */
+	const startAsk = (entry: ReplyEntry): void => {
+		entry.promise = (async () => {
+			let acquired = false;
+
+			try {
+				if (entry.source === "kept") {
+					await acquireKept();
+					acquired = true;
+				}
+
+				const run = await runFactory(replyArgs(entry.source === "kept"), entry.original, REPLY_TIMEOUT_MS);
+				answerEntry(entry, run);
+			} catch {
+				failEntry(entry, false);
+			} finally {
+				if (acquired) {
+					releaseKept();
+				}
+			}
+
+			requestRedraw();
+		})();
+	};
+
+	/**
+	 * Puts one closing reply into the table, every text part of it with
+	 * its place among the parts that have a key, and for a reply asking
+	 * to be reworded starts the ask. The same words handed over again
+	 * replace the version there and are asked for again; a plain
+	 * version already there, or the one a still-waiting entry is
+	 * showing in its place, stays in the new entry as the one to draw
+	 * until its answer comes. A kept version is not asked for here: it
+	 * is looked up the first time the reply is drawn with the layer on.
+	 */
+	const registerReply = (original: string, parts: Array<string>, source: "reply" | "kept"): ReplyEntry => {
+		const ownParts = parts.length === 0 ? [original.trim()] : parts;
+
+		// Two parts of this same reply with the same words share the first
+		// part's slot, or neither would draw the plain version.
+		const seenKeys = new Set<string>();
+
+		const keyedParts = ownParts.flatMap((part, index) => {
+			const key = textKey(part);
+
+			if (key === "" || seenKeys.has(key)) {
+				return [];
+			}
+
+			seenKeys.add(key);
+
+			return [{ key, index }];
+		});
+
+		const firstKeyed = keyedParts[0];
+
+		const existing = firstKeyed === undefined ? undefined : byTextKey.get(firstKeyed.key);
+
+		let previousPlain: string | null = null;
+
+		if (existing !== undefined && existing.entry.original === original) {
+			if (existing.entry.state === "pending") {
+				previousPlain = existing.entry.previousPlain;
+			} else if (
+				existing.entry.setting === "on" &&
+				existing.entry.reason === "" &&
+				existing.entry.plain !== null &&
+				existing.entry.plain !== existing.entry.original
+			) {
+				previousPlain = existing.entry.plain;
+			}
+		}
+
+		const entry: ReplyEntry = {
+			original,
+			source,
+			state: "pending",
+			setting: knownSetting,
+			plain: null,
+			reason: "",
+			promise: null,
+			previousPlain,
+		};
+
+		for (const { key, index } of keyedParts) {
+			byTextKey.set(key, { entry, first: index === firstKeyed?.index, last: index === keyedParts.at(-1)?.index });
+		}
+
+		if (source === "reply") {
+			startAsk(entry);
+		}
+
+		return entry;
+	};
+
+	// Drawing is the transformer's alone. While a message streams with the
+	// layer on, its text is held back whole. Once complete, a progress
+	// line whose words are no closing reply's and every reply under
+	// recording or off stand as written; a closing reply under on
+	// stands as the short line until its plain version is there, then
+	// as that version only, its later text parts giving way to it. A
+	// reply that was not reworded, or whose plain version is the
+	// original again, stands part by part as written, with any mark
+	// after its last part. A text with no key in the table, or an
+	// empty key, stands as written.
+	pi.registerMarkdownTransformer((markdown, context: MarkdownTransformContext) => {
+		const { messageType, isStreaming } = context;
+
+		if (messageType !== "assistant") {
+			return markdown;
+		}
+
+		if (isStreaming) {
+			return knownSetting === "on" ? "" : markdown;
+		}
+
+		const key = textKey(markdown);
+
+		if (key === "") {
+			return markdown;
+		}
+
+		const slot = byTextKey.get(key);
+
+		if (slot === undefined) {
+			return markdown;
+		}
+
+		const { entry, first, last } = slot;
+
+		if (entry.source === "kept" && entry.state === "pending" && entry.promise === null && knownSetting === "on") {
+			startAsk(entry);
+		}
+
+		const plainNow =
+			entry.state === "pending" ? entry.previousPlain : entry.reason === "" && entry.setting === "on" ? entry.plain : null;
+
+		const hasPlain = plainNow !== null && plainNow !== entry.original;
+
+		if (showOriginal) {
+			if (entry.state === "done" && entry.setting === "on" && entry.reason !== "") {
+				return last ? `${markdown}\n\nNot reworded: ${entry.reason}` : markdown;
+			}
+
+			return hasPlain && last ? `${markdown}\n\n${AS_WRITTEN}` : markdown;
+		}
+
+		if (entry.state === "pending") {
+			if (entry.previousPlain !== null) {
+				return first ? entry.previousPlain : "";
+			}
+
+			if (entry.source === "kept") {
+				return markdown;
+			}
+
+			return entry.setting === "on" || knownSetting === "on" ? (first ? PLACEHOLDER : "") : markdown;
+		}
+
+		if (entry.setting !== "on") {
+			return markdown;
+		}
+
+		if (entry.reason !== "") {
+			return last ? `${markdown}\n\nNot reworded: ${entry.reason}` : markdown;
+		}
+
+		if (entry.plain === null || entry.plain === entry.original) {
+			return markdown;
+		}
+
+		return first ? entry.plain : "";
+	});
+
+	// Asked before a message begins, so the pane knows whether to hold its text back while it streams.
+	pi.on("message_start", async (event, ctx) => {
+		if (ctx.mode !== "tui" || event.message.role !== "assistant") {
+			return;
+		}
+
+		await refreshMode();
+	});
+
+	// A finished message is handed over as it finishes: a prompt typed while
+	// the agent worked can carry on after a finished reply, and that reply
+	// and the later one are then each handed over once. The ask is started
+	// and not awaited, so the short line can stand while the plain version
+	// is written. This handler returns nothing, so the message the model
+	// reads is never replaced. A message that is no closing reply goes
+	// into no table, so its words stand as written unless they are a
+	// closing reply's words too.
+	pi.on("message_end", async (event, ctx) => {
+		if (ctx.mode !== "tui") {
+			return;
+		}
+
+		const text = replyTextOf(event.message);
+
+		if (text.trim() === "") {
+			return;
+		}
+
+		registerReply(text, textPartsOf(event.message), "reply");
+	});
+
+	// On startup the pane captures the terminal for later redraws, asks
+	// the setting, and puts every earlier closing reply of the
+	// conversation into the table from the session's own messages,
+	// whatever the setting is. Every session entry is read, on every
+	// branch and past every compaction, not only the current branch's
+	// context, so moving to another branch later still finds them.
+	// Their kept versions are looked up only when drawn with the layer
+	// on, so a restart rewords nothing.
+	pi.on("session_start", async (_event, ctx) => {
+		if (ctx.mode !== "tui") {
+			return;
+		}
+
+		try {
+
+			// An empty widget below the editor draws nothing and takes no row; it is only how an extension gets the terminal.
+			ctx.ui.setWidget?.(
+				"plain-voice",
+				(tui) => {
+					capturedTui = tui;
+
+					return { render: () => [], invalidate: () => {} };
+				},
+				{ placement: "belowEditor" },
+			);
+		} catch {
+			// Without the terminal, later answers still land on the next draw.
+		}
+
+		await refreshMode();
+
+		for (const sessionEntry of ctx.sessionManager?.getEntries() ?? ctx.sessionManager?.buildContextEntries() ?? []) {
+			if (sessionEntry.type !== "message") {
+				continue;
+			}
+
+			const text = replyTextOf(sessionEntry.message);
+
+			if (text.trim() === "") {
+				continue;
+			}
+
+			registerReply(text, textPartsOf(sessionEntry.message), "kept");
+		}
 	});
 
 	// A section, not a returned `systemPrompt`: returning one freezes the prompt as it
@@ -161,9 +751,17 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.registerCommand("voice", {
-		description: "Show or set plain-voice enforcement (strict|relaxed|off, session only)",
+		description: "Show or set plain-voice enforcement (strict|relaxed|off, session only), or switch replies between plain and original",
 		handler: async (args, ctx) => {
 			const want = args.trim().toLowerCase();
+
+			if (want === "original") {
+				showOriginal = !showOriginal;
+				ctx.ui.notify(showOriginal ? "plain-voice: showing originals" : "plain-voice: showing plain versions", "info");
+				requestRedraw();
+
+				return;
+			}
 
 			if (want === "strict" || want === "relaxed" || want === "off") {
 				mode = want;
@@ -172,7 +770,7 @@ export default function plainVoiceExtension(pi: ExtensionAPI): void {
 				return;
 			}
 
-			ctx.ui.notify(`plain-voice: ${mode} (strict|relaxed|off)`, "info");
+				ctx.ui.notify(`plain-voice: ${mode} (strict|relaxed|off|original)`, "info");
 		},
 	});
 }
