@@ -13,9 +13,11 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import types
@@ -368,6 +370,44 @@ class RewordTest(unittest.TestCase):
         self.assertEqual(
             calls[0]["argv"][calls[0]["argv"].index("--model") + 1], MODEL)
 
+    def test_no_pi_on_path_names_no_model_exit_4(self):
+        # A PATH holding only python3, so the program can start but pi cannot.
+        no_pi_bin = Path(self.tmp.name) / "no-pi-bin"
+        no_pi_bin.mkdir()
+        (no_pi_bin / "python3").symlink_to(sys.executable)
+        proc = self.run_reword(
+            MESSAGE, extra_env={"PATH": str(no_pi_bin)})
+        out = self.assert_originals_back(proc, 4)
+        self.assertIsNone(out["model"])
+        self.assertIsNone(out["tokens"])
+        self.assertIn("pi was not found on PATH", out["reason"])
+
+    def test_unreadable_prompt_names_no_model_exit_4(self):
+        # The program copied to a folder whose prompt file beside it
+        # cannot be read, so reading that prompt fails before any
+        # model is asked. The copy keeps the real prompt file intact.
+        bare_bin = Path(self.tmp.name) / "no-prompt-bin"
+        bare_bin.mkdir()
+        for name in ("plain-voice-reword", "plain_voice_record.py",
+                     "plain-voice-reword.prompt.txt"):
+            shutil.copy(ROOT / "bin" / name, bare_bin / name)
+        (bare_bin / "plain-voice-reword.prompt.txt").chmod(0)
+        bare_program = bare_bin / "plain-voice-reword"
+        bare_program.chmod(bare_program.stat().st_mode | stat.S_IEXEC)
+        proc = subprocess.run(
+            [str(bare_program)], input=json.dumps(MESSAGE).encode("utf-8"),
+            capture_output=True, env=self.env_for())
+        proc = types.SimpleNamespace(
+            returncode=proc.returncode,
+            stdout=proc.stdout.decode("utf-8", "replace"),
+            stderr=proc.stderr.decode("utf-8", "replace"))
+        out = self.assert_originals_back(proc, 4)
+        self.assertIsNone(out["model"])
+        self.assertIsNone(out["tokens"])
+        self.assertIn("prompt file beside the rewriter cannot be read",
+                      out["reason"])
+        self.assertEqual(self.pi_calls(), [])
+
     def test_rewrite_that_loses_a_number_is_refused_exit_3(self):
         original = {"body": "The service returned 503 during the night."}
         message = {"parts": original, "background": "", "keep": []}
@@ -453,6 +493,13 @@ class RewordTest(unittest.TestCase):
         proc = self.run_with_plain(
             message, {"heading": "The saved lessons are ready."})
         self.assert_refused(proc, original, "part body is missing or empty")
+
+    def test_an_empty_part_left_out_by_the_model_comes_back_empty(self):
+        original = {"a": "Hi", "b": ""}
+        message = {"parts": original, "background": "", "keep": []}
+        proc = self.run_with_plain(message, {"a": "Hello there."})
+        out = self.assert_passes(proc, {"a": "Hello there.", "b": ""})
+        self.assertEqual(out["model"], MODEL)
 
     def test_rewrite_with_a_broken_folding_mark_is_refused_exit_3(self):
         original = {"body": "Open {{the short summary|the full summary}} now."}

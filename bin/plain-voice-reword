@@ -231,8 +231,11 @@ def plain_parts(text, originals):
     or holding entries that are not strings), counts as naming none (or,
     for a mixed list, only its string entries) rather than costing the
     plain version.
-    A part name that is missing, or a part that comes back empty, is
-    left for the check, because the check is what refuses it with exit 3.
+    A part that held text and is missing, or a part that comes back
+    empty, is left for the check, because the check is what refuses
+    it with exit 3. A part that held no text and is missing comes
+    back with its original text, so the answer always holds every
+    part name the message sent.
     One markdown fence around the JSON is taken off first, because
     models add it even when asked not to.
     """
@@ -254,8 +257,10 @@ def plain_parts(text, originals):
     named = reply.get("insider_words", [])
     insider_words = ([word for word in named if isinstance(word, str)]
                      if isinstance(named, list) else [])
-    return ({name: parts[name] for name in originals if name in parts},
-            insider_words)
+    plain = {name: parts[name] if name in parts else originals[name]
+             for name in originals
+             if name in parts or not originals[name].strip()}
+    return plain, insider_words
 
 
 def numbers(text):
@@ -379,7 +384,7 @@ def main():
         print_result(parts,
                      "The model was not asked, because the plain words prompt "
                      "file beside the rewriter cannot be read.",
-                     None, model)
+                     None, None)
         return EXIT_MODEL_FAILED
 
     try:
@@ -430,7 +435,7 @@ def main():
             print_result(parts,
                          "The model could not be reached, because pi was not "
                          "found on PATH.",
-                         None, model)
+                         None, None)
             return EXIT_MODEL_FAILED
     finally:
         signal.signal(signal.SIGTERM, old_term)
