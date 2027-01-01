@@ -37,11 +37,12 @@ saved report shows the exact prompt its run used.
 Standard library only. Model calls cost usage; rerun it after a change
 to the prompt or the model named:
 
+    python3 eval/plain_proof.py --model anthropic/claude-haiku-5-5 --thinking off
+    python3 eval/plain_proof.py --model openrouter/openai/gpt-6.1-terra --thinking low
     python3 eval/plain_proof.py --model muse-sdk/muse-ember-1.1 --thinking off \
         --extension ~/.pi/agent/npm/node_modules/@pipod/pi-muse-subscription
-    python3 eval/plain_proof.py --model openrouter/openai/gpt-6.1-terra --thinking low
 
-Both runs above use the same judge by default.
+All runs above use the same judge by default.
 
 Terra is reached through the OpenRouter login on this Mac. The muse-sdk
 provider needs its one extension loaded, as in the rewriter's settings
@@ -787,7 +788,7 @@ def main(argv=None):
                     "and a model named here, and write the before/after proof.")
     parser.add_argument("--model", required=True,
                         help="the rewording model, as pi names it (for example "
-                             "muse-sdk/muse-ember-1.1)")
+                             "anthropic/claude-haiku-5-5)")
     parser.add_argument("--thinking", required=True,
                         help="its thinking level (for example off or low); "
                              "there is no default")
